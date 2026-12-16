@@ -9,6 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -17,13 +18,16 @@ from typing import Any, Iterable
 
 
 PAGE_URL = "https://cognition.com/frontiercode"
-DATA_URL = "https://cognition.com/data/frontiercode-leaderboard/data.json"
+# Until late Nov 2026 the page loaded every revision from /data/frontiercode-leaderboard/data.json.
+# That file is gone (404): the page now embeds only its current revision in its Next.js payload.
+CURRENT_VERSION = "2.0"
 SCHEMA_VERSION = 1
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
     "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36"
 )
 VERSIONS = {
+    "2.0": ("v2_0", "FrontierCode 2.0"),
     "1.1": ("v1_1", "FrontierCode 1.1"),
     "1.0": ("v1", "FrontierCode 1.0"),
 }
@@ -46,25 +50,51 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
-def fetch_json(url: str = DATA_URL, timeout: float = 30.0) -> dict[str, Any]:
+def fetch_page(url: str = PAGE_URL, timeout: float = 30.0) -> str:
     request = urllib.request.Request(
         url,
-        headers={
-            "User-Agent": USER_AGENT,
-            "Accept": "application/json",
-        },
+        headers={"User-Agent": USER_AGENT, "Accept": "text/html"},
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
             charset = response.headers.get_content_charset() or "utf-8"
-            payload = json.loads(response.read().decode(charset))
+            return response.read().decode(charset)
     except (urllib.error.URLError, TimeoutError) as exc:
         raise ExtractionError(f"Failed to load {url}: {exc}") from exc
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise ExtractionError(f"{url} did not return valid JSON: {exc}") from exc
-    if not isinstance(payload, dict):
-        raise ExtractionError("FrontierCode data must be a JSON object")
-    return payload
+    except UnicodeDecodeError as exc:
+        raise ExtractionError(f"{url} did not return valid text: {exc}") from exc
+
+
+_FLIGHT_CHUNK = re.compile(r'self\.__next_f\.push\(\[1,"((?:[^"\\]|\\.)*)"\]\)')
+_REVISION_FIELDS = {"models", "colors", "lab_colors", "harness", "efforts", "subsets", "data"}
+
+
+def extract_page_document(html: str) -> dict[str, Any]:
+    """The page's embedded leaderboard, keyed like the old data.json (e.g. {"v2_0": {...}})."""
+    try:
+        flight = "".join(json.loads(f'"{chunk}"') for chunk in _FLIGHT_CHUNK.findall(html))
+    except json.JSONDecodeError as exc:
+        raise ExtractionError(f"The FrontierCode page payload could not be decoded: {exc}") from exc
+    decoder = json.JSONDecoder()
+    found = flight.find('"lab_colors"')
+    while found >= 0:
+        # Walk back to each enclosing "{" until one decodes to the revision object.
+        start = flight.rfind("{", 0, found)
+        while start >= 0:
+            try:
+                candidate, _ = decoder.raw_decode(flight, start)
+            except json.JSONDecodeError:
+                candidate = None
+            if isinstance(candidate, dict) and _REVISION_FIELDS <= candidate.keys():
+                source_key, _ = VERSIONS[CURRENT_VERSION]
+                return {source_key: candidate}
+            start = flight.rfind("{", 0, start)
+        found = flight.find('"lab_colors"', found + 1)
+    raise ExtractionError(f"No FrontierCode leaderboard data found in {PAGE_URL}")
+
+
+def fetch_document(timeout: float = 30.0) -> dict[str, Any]:
+    return extract_page_document(fetch_page(timeout=timeout))
 
 
 def parse_models(values: Iterable[str]) -> list[str]:
@@ -225,7 +255,7 @@ def _normalize_row(
 def extract_leaderboard(
     document: dict[str, Any],
     *,
-    version: str = "1.1",
+    version: str = CURRENT_VERSION,
     subset: str = "main",
     models: list[str] | None = None,
     all_efforts: bool = False,
@@ -294,7 +324,7 @@ def extract_leaderboard(
             "model_count": len(selected_models),
             "sources": {
                 "leaderboard": PAGE_URL,
-                "data": DATA_URL,
+                "data": PAGE_URL,
             },
         },
     }
@@ -305,8 +335,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--version",
         choices=tuple(VERSIONS),
-        default="1.1",
-        help="Leaderboard revision (default: 1.1)",
+        default=CURRENT_VERSION,
+        help=f"Leaderboard revision (default: {CURRENT_VERSION}, the only one the page still carries)",
     )
     parser.add_argument(
         "--subset",
@@ -342,7 +372,7 @@ def main() -> int:
         parser.error("--timeout must be greater than zero")
     try:
         result = extract_leaderboard(
-            fetch_json(timeout=args.timeout),
+            fetch_document(timeout=args.timeout),
             version=args.version,
             subset=args.subset,
             models=parse_models(args.model) or None,

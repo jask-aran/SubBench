@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import unittest
 
 import frontier_code
@@ -19,7 +20,7 @@ def source_row(score: float, pass_rate: float, cost: float, tokens: float) -> di
 
 
 FIXTURE = {
-    "v1_1": {
+    "v2_0": {
         "models": ["Model A", "Model B"],
         "colors": {"Model A": "#111111", "Model B": "#222222"},
         "lab_colors": {"Lab": "#111111"},
@@ -98,7 +99,7 @@ class FrontierCodeTests(unittest.TestCase):
 
         self.assertEqual(
             result["data"]["results"][0]["source_record"],
-            FIXTURE["v1_1"]["data"]["Model B"]["none"]["main"],
+            FIXTURE["v2_0"]["data"]["Model B"]["none"]["main"],
         )
 
     def test_unknown_model_is_an_error(self) -> None:
@@ -107,14 +108,14 @@ class FrontierCodeTests(unittest.TestCase):
 
     def test_schema_drift_is_an_error(self) -> None:
         broken = copy.deepcopy(FIXTURE)
-        del broken["v1_1"]["data"]["Model A"]["low"]["main"]["new_score"]
+        del broken["v2_0"]["data"]["Model A"]["low"]["main"]["new_score"]
 
         with self.assertRaisesRegex(frontier_code.ExtractionError, "missing fields"):
             frontier_code.extract_leaderboard(broken)
 
     def test_boolean_is_not_accepted_as_a_score(self) -> None:
         broken = copy.deepcopy(FIXTURE)
-        broken["v1_1"]["data"]["Model A"]["low"]["main"]["new_score"] = True
+        broken["v2_0"]["data"]["Model A"]["low"]["main"]["new_score"] = True
 
         with self.assertRaisesRegex(frontier_code.ExtractionError, "must be a number"):
             frontier_code.extract_leaderboard(broken)
@@ -124,6 +125,30 @@ class FrontierCodeTests(unittest.TestCase):
             frontier_code.parse_models(["Model A,Model B", "Model A"]),
             ["Model A", "Model B"],
         )
+
+
+def next_page(document: dict) -> str:
+    """A page shaped like cognition.com/frontiercode: the data split across Next.js flight chunks."""
+    payload = "37:" + json.dumps(["$", "section", None, {"id": "leaderboard", "payload": document}])
+    half = len(payload) // 2
+    pushes = "".join(
+        f"<script>self.__next_f.push([1,{json.dumps(part)}])</script>"
+        for part in (payload[:half], payload[half:])
+    )
+    return f"<html><body>{pushes}</body></html>"
+
+
+class PageExtractionTest(unittest.TestCase):
+    def test_the_embedded_revision_is_found_across_chunks(self) -> None:
+        document = frontier_code.extract_page_document(next_page(FIXTURE["v2_0"]))
+        self.assertEqual(document, {"v2_0": FIXTURE["v2_0"]})
+        result = frontier_code.extract_leaderboard(document)
+        self.assertEqual(result["data"]["version_label"], "FrontierCode 2.0")
+        self.assertEqual(result["data"]["count"], 2)
+
+    def test_a_page_without_the_data_is_an_error(self) -> None:
+        with self.assertRaises(frontier_code.ExtractionError):
+            frontier_code.extract_page_document(next_page({"something": "else"}))
 
 
 if __name__ == "__main__":
