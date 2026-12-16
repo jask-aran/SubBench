@@ -28,6 +28,7 @@ import html
 import json
 import re
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -186,17 +187,34 @@ class _ScriptParser(HTMLParser):
             self._parts = []
 
 
+# Seconds to wait before each retry of a dropped connection, a 429 or a 5xx. A collection makes
+# dozens of requests, and one reset connection used to fail the whole daily run.
+FETCH_RETRY_DELAYS = (2.0, 6.0)
+
+
+def _is_transient(exc: BaseException) -> bool:
+    if isinstance(exc, urllib.error.HTTPError):
+        return exc.code == 429 or exc.code >= 500
+    if isinstance(exc, urllib.error.URLError):
+        exc = exc.reason if isinstance(exc.reason, BaseException) else exc
+    return isinstance(exc, (ConnectionError, TimeoutError))
+
+
 def fetch(url: str, timeout: float = 30.0) -> str:
     request = urllib.request.Request(
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
     )
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            charset = response.headers.get_content_charset() or "utf-8"
-            return response.read().decode(charset, errors="replace")
-    except (urllib.error.URLError, TimeoutError) as exc:
-        raise ExtractionError(f"Failed to load {url}: {exc}") from exc
+    for delay in (*FETCH_RETRY_DELAYS, None):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                charset = response.headers.get_content_charset() or "utf-8"
+                return response.read().decode(charset, errors="replace")
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            if delay is None or not _is_transient(exc):
+                raise ExtractionError(f"Failed to load {url}: {exc}") from exc
+            time.sleep(delay)
+    raise AssertionError("unreachable")
 
 
 def _walk(value: Any) -> Iterable[Any]:
