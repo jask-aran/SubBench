@@ -26,8 +26,8 @@ jobs:
           done | head -40
           echo "--- inline mentions of v2_0 / v1_1 keys"
           grep -oE '.{0,80}(v2_0|v1_1).{0,80}' page.html | head -10
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v4
         with:
-          name: frontiercode-page
-          path: page.html
-          retention-days: 1
+          path: repo
+      - name: Probe the embedded data
+        run: python3 -I repo/.github/probe_frontiercode.py page.html
