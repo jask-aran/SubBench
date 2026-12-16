@@ -146,6 +146,17 @@ class PageExtractionTest(unittest.TestCase):
         self.assertEqual(result["data"]["version_label"], "FrontierCode 2.0")
         self.assertEqual(result["data"]["count"], 2)
 
+    def test_rows_without_the_1x_only_fields_are_accepted(self) -> None:
+        # FrontierCode 2.0 rows have no tool_calls, steps or ote.
+        revision = copy.deepcopy(FIXTURE["v2_0"])
+        for efforts in revision["data"].values():
+            for subsets in efforts.values():
+                for row in subsets.values():
+                    for field in ("tool_calls", "steps", "ote"):
+                        del row[field]
+        result = frontier_code.extract_leaderboard({"v2_0": revision})
+        self.assertIsNone(result["data"]["results"][0]["tool_calls_per_rollout"])
+
     def test_a_page_without_the_data_is_an_error(self) -> None:
         with self.assertRaises(frontier_code.ExtractionError):
             frontier_code.extract_page_document(next_page({"something": "else"}))

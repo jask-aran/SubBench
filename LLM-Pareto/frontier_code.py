@@ -36,10 +36,9 @@ ROW_FIELDS = (
     "new_score",
     "tokens",
     "cost",
-    "tool_calls",
-    "steps",
-    "ote",
 )
+# Published for 1.x rows; FrontierCode 2.0 rows leave them out, so a missing one reads as null.
+OPTIONAL_ROW_FIELDS = ("tool_calls", "steps", "ote")
 
 
 class ExtractionError(RuntimeError):
@@ -149,8 +148,8 @@ def _validate_row(value: Any, path: str) -> dict[str, Any]:
     _number(row["new_score"], f"{path}.new_score", minimum=0, maximum=1)
     _number(row["tokens"], f"{path}.tokens", minimum=0)
     _number(row["cost"], f"{path}.cost", minimum=0)
-    for field in ("tool_calls", "steps", "ote"):
-        _number(row[field], f"{path}.{field}", optional=True, minimum=0)
+    for field in OPTIONAL_ROW_FIELDS:
+        _number(row.get(field), f"{path}.{field}", optional=True, minimum=0)
     for field in ("score_preflag", "shortcut_rate_1_0"):
         if field in row:
             _number(row[field], f"{path}.{field}", optional=True, minimum=0, maximum=1)
@@ -231,9 +230,9 @@ def _normalize_row(
         "pass_rate_percent": round(100 * source["correct"], 10),
         "cost_per_rollout_usd": source["cost"],
         "output_tokens_per_rollout": source["tokens"],
-        "tool_calls_per_rollout": source["tool_calls"],
-        "agent_steps_per_rollout": source["steps"],
-        "output_token_equivalent_per_rollout": source["ote"],
+        "tool_calls_per_rollout": source.get("tool_calls"),
+        "agent_steps_per_rollout": source.get("steps"),
+        "output_token_equivalent_per_rollout": source.get("ote"),
     }
     if "score_preflag" in source:
         value = source["score_preflag"]
