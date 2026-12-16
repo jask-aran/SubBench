@@ -127,7 +127,8 @@ class RebuiltEvaluationsTest(unittest.TestCase):
 
     def test_archived_tokens_are_carried_only_while_they_reproduce_the_index_tokens(self) -> None:
         # Index output tokens per task are the weighted sum of the per-evaluation tokens.
-        known = {slug: 1000.0 for slug in aa.INDEX_EVALUATIONS}
+        # A model has Terminal-Bench 4.0 or 4.1, not both; its weights sum to 1.
+        known = {slug: 1000.0 for slug in aa.INDEX_EVALUATIONS if slug != "terminalbench-4-1"}
         record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
         self.assertTrue(aa.carry_eval_tokens(record, known))
         [row] = aa.index_evaluations(record)
@@ -136,6 +137,19 @@ class RebuiltEvaluationsTest(unittest.TestCase):
         rerun = self.record(intelligenceIndexOutputTokensPerTask={"output": 1200.0})
         self.assertFalse(aa.carry_eval_tokens(rerun, known))
         self.assertIsNone(aa.index_evaluations(rerun)[0]["time_per_task"])
+
+    def test_terminal_bench_4_1_is_a_known_evaluation(self) -> None:
+        record = self.record(terminalBench41=0.4)
+        record["intelligenceIndexCostPerTask"]["evaluations"] = [{"slug": "terminalbench-4-1", "weightedCostPerTask": 0.3}]
+        [row] = aa.index_evaluations(record)
+        self.assertEqual(row["label"], "Terminal-Bench 4.1")
+        self.assertEqual(row["score"], 0.4)
+        self.assertAlmostEqual(row["cost_per_task"], 3.0)
+
+    def test_tokens_carry_for_a_model_on_terminal_bench_4_1(self) -> None:
+        known = {slug: 1000.0 for slug in aa.INDEX_EVALUATIONS if slug != "terminalbench-4-0"}
+        record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
+        self.assertTrue(aa.carry_eval_tokens(record, known))
 
     def test_an_unknown_evaluation_stops_the_scrape(self) -> None:
         record = self.record()

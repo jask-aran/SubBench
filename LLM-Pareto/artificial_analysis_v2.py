@@ -50,6 +50,7 @@ INDEX_EVALUATION_LABELS = {
     "aa-briefcase": "AA Briefcase",
     "automationbench-aa": "AutomationBench",
     "terminalbench-4-0": "Terminal-Bench 4.0",
+    "terminalbench-4-1": "Terminal-Bench 4.1",
     "terminal-bench-science": "Terminal-Bench Science",
     "frontiercode-2-0": "FrontierCode 2.0",
     "omniscience": "AA Omniscience",
@@ -81,6 +82,7 @@ EVALUATION_FIELDS = {
     "aime25": "aime_2025",
     # Fields of the 2026-11 Intelligence Index.
     "terminalBench40": "terminal_bench_4_0",
+    "terminalBench41": "terminal_bench_4_1",
     "terminalBenchScience": "terminal_bench_science",
     "frontierCode": "frontiercode",
     "frontierCode20": "frontiercode_2_0",
@@ -528,6 +530,9 @@ INDEX_EVALUATIONS: dict[str, tuple[float, int, str, tuple[str, ...]]] = {
     "aa-briefcase": (0.15, 91, "briefcase", ("briefcaseBreakdown", "overall", "elo")),
     "automationbench-aa": (0.05, 657, "automationBench", ("automationBenchPartialScore",)),
     "terminalbench-4-0": (0.10, 66, "terminalBench40", ("terminalBench40",)),
+    # Terminal-Bench 4.1 (2026-12) keeps 4.0's 66 tasks with stricter verifiers. AA moves models
+    # to it as it rescores them, so for now a record lists one or the other, never both.
+    "terminalbench-4-1": (0.10, 66, "terminalBench41", ("terminalBench41",)),
     "frontiercode-2-0": (0.15, 132, "frontierCode20", ("frontierCode20",)),
     "omniscience": (0.15, 3000, "omniscience", ("omniscience",)),
     "gdp-pdf": (0.05, 100, "gdpPdf", ("gdpPdfAllPass",)),
@@ -551,7 +556,9 @@ def carry_eval_tokens(record: dict[str, Any], known: dict[str, float] | None) ->
     if not known or "canonicalEvalTokenCounts" in record or "intelligenceIndexEvaluations" in record:
         return False
     output = (record.get("intelligenceIndexOutputTokensPerTask") or {}).get("output")
-    if not isinstance(output, (int, float)) or output <= 0 or set(known) != set(INDEX_EVALUATIONS):
+    # The known slugs are one model's own evaluations, a subset of INDEX_EVALUATIONS (which lists
+    # both Terminal-Bench 4.0 and 4.1); the weighted sum below confirms they are the whole index.
+    if not isinstance(output, (int, float)) or output <= 0 or not set(known) <= set(INDEX_EVALUATIONS):
         return False
     total = sum(INDEX_EVALUATIONS[slug][0] * tokens for slug, tokens in known.items())
     if abs(total / output - 1) > 1e-6:
