@@ -26,14 +26,6 @@ idx = src.find("lab_colors")
 if idx < 0:
     print("no lab_colors; context around new_score:")
     j = src.find("new_score"); print(src[max(0,j-1500):j+500]); sys.exit()
-# climb to the largest enclosing object containing version keys
-start, obj = enclosing(src, idx)
-for _ in range(6):
-    if obj is None or start is None or start == 0: break
-    s2, o2 = enclosing(src, start - 1)
-    if o2 is None: break
-    start, obj = s2, o2
-    if any(k.startswith("v") and "_" in k for k in obj): break
 def shape(o, d=0, maxd=3):
     pad = "  " * d
     if isinstance(o, dict):
@@ -44,5 +36,10 @@ def shape(o, d=0, maxd=3):
             if d < maxd and isinstance(v, dict): shape(v, d + 1, maxd)
             if d < maxd and isinstance(v, list) and v and isinstance(v[0], dict):
                 print(f"{pad}  [0]:"); shape(v[0], d + 2, maxd)
-shape(obj)
-print("context before object:", src[max(0,start-300):start])
+start, obj = enclosing(src, idx)
+for level in range(4):
+    if obj is None: break
+    print(f"===== level {level} keys:", list(obj.keys())[:30] if isinstance(obj, dict) else type(obj))
+    shape(obj, 0, 2)
+    if start in (None, 0) or (isinstance(obj, dict) and "className" in obj): break
+    start, obj = enclosing(src, start - 1)
