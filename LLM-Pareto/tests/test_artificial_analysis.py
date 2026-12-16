@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import unittest
+import urllib.error
+from unittest import mock
 
 import artificial_analysis_v2 as aa
 
@@ -127,7 +129,8 @@ class RebuiltEvaluationsTest(unittest.TestCase):
 
     def test_archived_tokens_are_carried_only_while_they_reproduce_the_index_tokens(self) -> None:
         # Index output tokens per task are the weighted sum of the per-evaluation tokens.
-        known = {slug: 1000.0 for slug in aa.INDEX_EVALUATIONS}
+        # A model has Terminal-Bench 4.0 or 4.1, not both; its weights sum to 1.
+        known = {slug: 1000.0 for slug in aa.INDEX_EVALUATIONS if slug != "terminalbench-4-1"}
         record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
         self.assertTrue(aa.carry_eval_tokens(record, known))
         [row] = aa.index_evaluations(record)
@@ -137,11 +140,63 @@ class RebuiltEvaluationsTest(unittest.TestCase):
         self.assertFalse(aa.carry_eval_tokens(rerun, known))
         self.assertIsNone(aa.index_evaluations(rerun)[0]["time_per_task"])
 
+    def test_terminal_bench_4_1_is_a_known_evaluation(self) -> None:
+        record = self.record(terminalBench41=0.4)
+        record["intelligenceIndexCostPerTask"]["evaluations"] = [{"slug": "terminalbench-4-1", "weightedCostPerTask": 0.3}]
+        [row] = aa.index_evaluations(record)
+        self.assertEqual(row["label"], "Terminal-Bench 4.1")
+        self.assertEqual(row["score"], 0.4)
+        self.assertAlmostEqual(row["cost_per_task"], 3.0)
+
+    def test_tokens_carry_for_a_model_on_terminal_bench_4_1(self) -> None:
+        known = {slug: 1000.0 for slug in aa.INDEX_EVALUATIONS if slug != "terminalbench-4-0"}
+        record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
+        self.assertTrue(aa.carry_eval_tokens(record, known))
+
     def test_an_unknown_evaluation_stops_the_scrape(self) -> None:
         record = self.record()
         record["intelligenceIndexCostPerTask"]["evaluations"].append({"slug": "new-eval", "weightedCostPerTask": 0.1})
         with self.assertRaises(aa.ExtractionError):
             aa.index_evaluations(record)
+
+
+class FetchRetryTest(unittest.TestCase):
+    class Response:
+        headers = mock.Mock(get_content_charset=lambda: "utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self):
+            return b"ok"
+
+    def test_a_dropped_connection_is_retried(self) -> None:
+        calls = [urllib.error.URLError(ConnectionResetError(104, "reset")), self.Response()]
+        def urlopen(*args, **kwargs):
+            result = calls.pop(0)
+            if isinstance(result, Exception):
+                raise result
+            return result
+        with mock.patch("urllib.request.urlopen", urlopen), mock.patch("time.sleep") as sleep:
+            self.assertEqual(aa.fetch("https://example.invalid/"), "ok")
+        sleep.assert_called_once()
+
+    def test_a_404_is_not_retried(self) -> None:
+        error = urllib.error.HTTPError("https://example.invalid/", 404, "Not Found", {}, None)
+        with mock.patch("urllib.request.urlopen", side_effect=error) as urlopen, mock.patch("time.sleep"):
+            with self.assertRaises(aa.ExtractionError):
+                aa.fetch("https://example.invalid/")
+        self.assertEqual(urlopen.call_count, 1)
+
+    def test_retries_give_up(self) -> None:
+        error = urllib.error.URLError(ConnectionResetError(104, "reset"))
+        with mock.patch("urllib.request.urlopen", side_effect=error) as urlopen, mock.patch("time.sleep"):
+            with self.assertRaises(aa.ExtractionError):
+                aa.fetch("https://example.invalid/")
+        self.assertEqual(urlopen.call_count, len(aa.FETCH_RETRY_DELAYS) + 1)
 
 
 class CatalogueTest(unittest.TestCase):
