@@ -52,6 +52,24 @@ def test_claude_plan_is_the_rate_limit_tier_not_the_subscription_family():
     assert rows[0].plan == "max_5x"
 
 
+def test_generic_ai_tier_uses_the_explicit_pro_subscription():
+    rows = _normalise_claude({
+        "five_hour": {"utilization": 0.12, "resets_at": "2026-07-27T10:00:00Z"},
+        "subscriptionType": "pro",
+        "rateLimitTier": "default_claude_ai",
+    })
+    assert rows[0].plan == "pro"
+
+
+def test_generic_ai_tier_uses_the_organisation_type_as_fallback():
+    rows = _normalise_claude({
+        "five_hour": {"utilization": 0.12, "resets_at": "2026-07-27T10:00:00Z"},
+        "organizationType": "claude_pro",
+        "organizationRateLimitTier": "default_claude_ai",
+    })
+    assert rows[0].plan == "pro"
+
+
 def test_organization_tier_wins_when_the_login_tier_lags():
     rows = _normalise_claude({
         "five_hour": {"utilization": 0.12, "resets_at": "2026-07-27T10:00:00Z"},

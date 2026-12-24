@@ -149,9 +149,26 @@ def claude_code_cached() -> list[EntitlementWindow]:
     payload = dict(cache["utilization"])
     payload["account_uuid"] = active
     # The plan as Claude Code last recorded it. The cache does not repeat it.
-    tier = account.claude_oauth_account().get("organizationRateLimitTier")
+    oauth_account = account.claude_oauth_account()
+    tier = oauth_account.get("organizationRateLimitTier")
     if isinstance(tier, str) and tier and "organizationRateLimitTier" not in payload:
         payload["organizationRateLimitTier"] = tier
+    # The rate-limit tier alone can be the generic `default_claude_ai` now that Claude
+    # Pro shares it; the login's subscriptionType says which product this is.
+    try:
+        from .endpoints import EndpointError, claude_credentials
+
+        try:
+            oauth = claude_credentials()
+        except EndpointError:
+            oauth = {}
+    except Exception:  # pragma: no cover - keep cached readings usable
+        oauth = {}
+    subscription = oauth.get("subscriptionType") if isinstance(oauth, dict) else None
+    if isinstance(subscription, str) and subscription.strip():
+        payload["subscriptionType"] = subscription.strip()
+    elif isinstance(oauth_account.get("organizationType"), str) and oauth_account["organizationType"].strip():
+        payload["organizationType"] = oauth_account["organizationType"].strip()
     stamp = datetime.fromtimestamp(fetched_epoch, timezone.utc).isoformat()
     _CLAUDE_METER["last_epoch"] = fetched_epoch
     return [replace(row, source="claude-code-cache", observed_at=stamp) for row in _normalise_claude(payload)]
@@ -223,7 +240,17 @@ def _claude_plan(payload: dict[str, Any]) -> str | None:
     tier = _first_text(payload, ("organizationRateLimitTier", "rateLimitTier", "rate_limit_tier"))
     if tier:
         prefix = "default_claude_"
-        return tier[len(prefix):] if tier.startswith(prefix) else tier
+        key = tier[len(prefix):] if tier.startswith(prefix) else tier
+        if key != "ai":
+            return key
+        # Claude Pro (and possibly other consumer products) now reports the shared
+        # default_claude_ai tier. The login's subscriptionType or the organisation type
+        # names the actual product; use it rather than mislabeling the subscription "ai".
+        for keys in (("subscription_type", "subscriptionType"), ("organization_type", "organizationType")):
+            value = _first_text(payload, keys)
+            if value:
+                return value[len("claude_"):] if value.startswith("claude_") else value
+        return key
     return _first_text(payload, ("subscription_type", "subscriptionType", "plan", "tier"))
 
 

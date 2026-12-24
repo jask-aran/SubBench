@@ -144,6 +144,17 @@ def test_a_429_falls_back_to_claude_codes_cached_meter(login, monkeypatch, tmp_p
         entitlement.collect_claude()
 
 
+def test_cached_meter_reports_the_login_subscription_type_on_the_generic_ai_tier(login, monkeypatch, tmp_path):
+    monkeypatch.setattr(endpoints, "claude_credentials", lambda: {"subscriptionType": "pro"})
+    (tmp_path / ".claude.json").write_text(json.dumps({
+        "oauthAccount": {"accountUuid": "u", "organizationRateLimitTier": "default_claude_ai",
+                         "organizationType": "claude_pro"},
+        "cachedUsageUtilization": {"fetchedAtMs": (time.time() - 60) * 1000, "accountUuid": "u",
+            "utilization": {"seven_day": {"utilization": 40, "resets_at": "2026-12-28T19:00:00Z"}}}}))
+    rows = entitlement.claude_code_cached()
+    assert [row.plan for row in rows] == ["pro"]
+
+
 def test_claude_codes_cache_is_skipped_when_stale_or_for_another_account(login, monkeypatch, tmp_path):
     _claude_code_cache(tmp_path, fetched=time.time() - entitlement.CLAUDE_CODE_CACHE_MAX_AGE_SECONDS - 60)
     assert entitlement.claude_code_cached() == []

@@ -208,6 +208,24 @@ def test_claude_usage_attaches_the_live_plan(tmp_path, monkeypatch):
     assert all(auth == "Bearer tok" for _url, auth in seen)
 
 
+def test_claude_usage_reports_pro_when_the_generic_ai_tier_is_shared(tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude" / ".credentials.json").write_text(json.dumps({"claudeAiOauth": {
+        "accessToken": "tok", "expiresAt": (time.time() + 3600) * 1000,
+        "subscriptionType": "pro", "rateLimitTier": "default_claude_ai"}}))
+
+    def fake_get(url, headers, **kw):
+        if url.endswith("/profile"):
+            return {"organization": {"rate_limit_tier": "default_claude_ai"}}
+        return {"five_hour": {"utilization": 12, "resets_at": "2026-12-24T06:00:00Z"}}
+
+    monkeypatch.setattr(endpoints, "_get", fake_get)
+    rows = _normalise_claude(endpoints.claude_usage())
+    assert rows[0].plan == "pro"
+
+
 def test_claude_readings_carry_the_account_uuid(tmp_path, monkeypatch):
     # Without an account id, the server cannot tell two devices on one Claude account from
     # two different users. The profile names the user; ~/.claude.json is the fallback.
