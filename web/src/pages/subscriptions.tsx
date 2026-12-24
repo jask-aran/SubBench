@@ -32,7 +32,7 @@ const MIX_COLOURS = ["var(--series-1)", "var(--series-2)", "var(--series-3)", "v
 type View = "week" | "dollar" | "value";
 const VIEWS: Array<{ id: View; title: string; read: string }> = [
   { id: "week", title: "Tasks a week", read: "How many benchmark tasks one weekly limit pays for, at public API prices, against the score. Each line is a plan's best trade-offs: up is a better model, right is more tasks." },
-  { id: "dollar", title: "Tasks per dollar", read: "The same tasks over the week's share of the plan's price, so plans of different sizes compare on what the money buys." },
+  { id: "dollar", title: "Tasks per dollar", read: "Typical (median) tasks per week over the week's share of the plan's price across recent completed weeks, so a temporary promotion does not skew the comparison." },
   { id: "value", title: "Value over time", read: "The API-equivalent value of one full limit, week by week, pooled across accounts." },
 ];
 const params = new URLSearchParams(location.search);

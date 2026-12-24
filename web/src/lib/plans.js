@@ -36,31 +36,57 @@ export function tasksPerDollar(name, weeklyValue, costPerTask) {
 }
 
 
-// The latest completed direct weekly window for a product. A live in-progress estimate is
-// useful on a card as "now", but it is a projection over a partial week and cannot be
-// compared with another plan's settled completed window in a tasks-per-dollar ratio.
-export function latestCompletedWeekly(windows = [], productName, now = Date.now()) {
-  let best = null;
+// Typical recent weekly value for cross-plan comparisons. A single latest window can be a
+// promotion, a holiday or an unusual workload; the median of completed direct weekly
+// windows from the last 35 days (up to five weeks) describes the plan more robustly. Live
+// in-progress estimates are never used here: a partial week is not comparable with a
+// settled one.
+export const TYPICAL_PLAN_DAYS = 35;
+const DAY_MS = 86400000;
+
+export function recentCompletedWeekly(windows = [], productName, now = Date.now()) {
+  const cutoff = now - TYPICAL_PLAN_DAYS * DAY_MS;
+  const rows = [];
   for (const row of windows || []) {
     if (String(row.product || "") !== String(productName || "")) continue;
-    if (row.window !== "weekly" || String(row.reset_key || "").includes("~via~")) continue;
+    const weekly = row.window === "weekly" || String(row.window || "").startsWith("weekly_");
+    if (!weekly || String(row.reset_key || "").includes("~via~")) continue;
     const at = Date.parse(row.reset_key);
     const value = Number(row.estimate_usd);
-    if (!Number.isFinite(at) || at > now || !(value > 0)) continue;
-    if (!best || at > best.at) best = { at, value, tier: row.tier || null };
+    if (!Number.isFinite(at) || at > now || at < cutoff || !(value > 0)) continue;
+    rows.push({ at, value, covered_quota_percent: Number(row.covered_quota_percent) || 0, tier: row.tier || null, reset_key: row.reset_key });
   }
-  return best;
+  return rows.sort((a, b) => a.at - b.at);
 }
 
-// The weekly value a plan contributes to cross-plan comparisons: the pooled settled figure
-// when one exists, otherwise its newest completed weekly window (even provisional), and
-// only if there is no completed week at all its live in-progress estimate.
+export function typicalWeeklyValue(windows = [], productName, now = Date.now()) {
+  const rows = recentCompletedWeekly(windows, productName, now);
+  if (!rows.length) return null;
+  // Each finished week counts for the quota it actually measured, like the server's
+  // pooled product estimate: a week with 18 measured points says less than one with 80.
+  const weighted = rows
+    .map((row) => ({ value: row.value, weight: row.covered_quota_percent > 0 ? row.covered_quota_percent : 1 }))
+    .sort((a, b) => a.value - b.value);
+  const half = weighted.reduce((sum, row) => sum + row.weight, 0) / 2;
+  let seen = 0;
+  let value = weighted[weighted.length - 1].value;
+  for (let i = 0; i < weighted.length; i++) {
+    seen += weighted[i].weight;
+    if (seen > half + 1e-12 || i + 1 === weighted.length) { value = weighted[i].value; break; }
+    if (Math.abs(seen - half) <= 1e-12) { value = (weighted[i].value + weighted[i + 1].value) / 2; break; }
+  }
+  return { value, window_count: rows.length, latest_reset: rows[rows.length - 1].reset_key };
+}
+
+// The weekly value a plan contributes to cross-plan comparisons: the median of its
+// completed weekly windows from the last 35 days, falling back to the card's settled
+// headline when no windows list was supplied, and only then to a live in-progress figure.
 export function planWeeklyValue(name, headline, windows = [], now = Date.now()) {
+  const typical = typicalWeeklyValue(windows, name, now);
+  if (typical) return { value: typical.value, kind: "typical", window_count: typical.window_count };
   if (headline?.kind === "settled" && Number(headline.value) > 0) {
     return { value: Number(headline.value), kind: "settled" };
   }
-  const completed = latestCompletedWeekly(windows, name, now);
-  if (completed) return { value: completed.value, kind: completed.tier === "confirmed" ? "settled" : "completed" };
   if (headline && Number(headline.value) > 0) return { value: Number(headline.value), kind: headline.kind || "live" };
   return { value: null, kind: "empty" };
 }

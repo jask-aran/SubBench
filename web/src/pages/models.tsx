@@ -328,7 +328,7 @@ function Models() {
       x: "res:cost", y: "score", needs: ["cost"] },
     { id: "plans", title: "What each plan gets done", read: "Tasks one weekly limit pays for, at public API prices. Each line is a plan's best trade-offs.",
       view: "plans", basis: "week", plans: true, needs: ["cost"] },
-    { id: "dollar", title: "Most work per dollar", read: "Tasks per week for each dollar of the plan's price, so plans of different sizes compare.",
+    { id: "dollar", title: "Most work per dollar", read: "Typical (median) tasks per week for each dollar of the plan's price over recent completed weeks, so a temporary promotion does not skew the comparison.",
       view: "plans", basis: "dollar", plans: true, needs: ["cost"] },
     { id: "fast", title: "Smart and fast", read: "Up is a better score, left is quicker per task.", x: "res:time", y: "score", needs: ["time"] },
     ...(tokens() ? [{ id: "tokens", title: tokens() === "res:steps" ? "Fewest steps" : "Token appetite",

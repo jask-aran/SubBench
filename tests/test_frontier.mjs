@@ -146,7 +146,7 @@ test("the general attainment grid matches the cost-time one", () => {
   assert.equal(g.cells[0][0].entity.id, "a");
 });
 
-import { planPrice, valueMultiple, tasksPerDollar, latestCompletedWeekly, planWeeklyValue } from "../web/src/lib/plans.js";
+import { planPrice, valueMultiple, tasksPerDollar, recentCompletedWeekly, typicalWeeklyValue, planWeeklyValue } from "../web/src/lib/plans.js";
 
 test("plans have a monthly list price and a weekly share of it", () => {
   assert.equal(planPrice("Claude Max 5X").monthly, 100);
@@ -163,19 +163,32 @@ test("value per dollar compares plans of different sizes on one scale", () => {
 });
 
 
-test("cross-plan comparisons use a completed weekly window rather than a live partial week", () => {
+test("cross-plan comparisons use a typical recent completed week, not a live partial week or a promotion outlier", () => {
   const now = Date.parse("2026-12-24T12:00:00Z");
   const windows = [
     { product: "Claude Pro", window: "weekly", reset_key: "2026-12-14T19:00:00+00:00", estimate_usd: 277.55, tier: "provisional" },
     { product: "Claude Pro", window: "weekly", reset_key: "2026-12-21T19:00:00+00:00", estimate_usd: 313.80, tier: "provisional" },
     { product: "Claude Pro", window: "weekly", reset_key: "2026-12-28T19:00:00+00:00", estimate_usd: 773.62, tier: "provisional" },
     { product: "Claude Pro", window: "weekly", reset_key: "2026-12-21T19:00:00+00:00~via~five_hour", estimate_usd: 999, tier: "confirmed" },
-    { product: "Claude Pro", window: "five_hour", reset_key: "2026-12-23T14:30:00+00:00", estimate_usd: 81.65, tier: "confirmed" },
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-10-01T19:00:00+00:00", estimate_usd: 999, tier: "confirmed" },
+    { product: "Claude Max 5X · Fable", window: "weekly_fable", reset_key: "2026-12-14T19:00:00+00:00", estimate_usd: 600, tier: "confirmed" },
+    { product: "Claude Max 5X · Fable", window: "weekly_fable", reset_key: "2026-12-21T19:00:00+00:00", estimate_usd: 800, tier: "confirmed" },
   ];
   const live = { kind: "live", value: 773.62 };
-  assert.deepEqual(planWeeklyValue("Claude Pro", live, windows, now), { value: 313.80, kind: "completed" });
-  assert.equal(latestCompletedWeekly(windows, "Claude Pro", now).tier, "provisional");
-  assert.deepEqual(planWeeklyValue("Claude Pro", { kind: "settled", value: 1421.45 }, windows, now),
-    { value: 1421.45, kind: "settled" });
+  assert.equal(recentCompletedWeekly(windows, "Claude Pro", now).length, 2);
+  assert.equal(typicalWeeklyValue(windows, "Claude Pro", now).value, (277.55 + 313.80) / 2);
+  // A window with more covered quota carries more weight in the typical figure.
+  const weighted = windows.map((row, i) => i === 0 ? { ...row, covered_quota_percent: 18 } : i === 1 ? { ...row, covered_quota_percent: 63 } : row);
+  assert.equal(typicalWeeklyValue(weighted, "Claude Pro", now).value, 313.80);
+  assert.equal(typicalWeeklyValue(windows, "Claude Pro", now).value, (277.55 + 313.80) / 2);
+  // Odd counts take the middle of the recent completed weeks: one promotion week cannot
+  // move the typical figure to its own extreme.
+  const three = [
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-07T19:00:00+00:00", estimate_usd: 300, tier: "confirmed" },
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-14T19:00:00+00:00", estimate_usd: 310, tier: "confirmed" },
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-21T19:00:00+00:00", estimate_usd: 900, tier: "confirmed" },
+  ];
+  assert.equal(typicalWeeklyValue(three, "Claude Pro", now).value, 310);
+  assert.equal(typicalWeeklyValue(windows, "Claude Max 5X · Fable", now).value, 700);
   assert.deepEqual(planWeeklyValue("New Plan", live, [], now), { value: 773.62, kind: "live" });
 });

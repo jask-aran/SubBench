@@ -70,7 +70,7 @@ export function planSeries(plans: Plan[], points: any[], o: { perDollar: boolean
         const dollar = wp ? week / wp : null;
         return { key: pointKey(p), label: pointLabel(p), short: p.entity.label, tasks: o.perDollar ? dollar ?? 0 : week, score: p.observation.score,
           hover: hoverHTML(pointLabel(p), [["Plan", plan.name + (plan.monthly ? ` · $${plan.monthly}/mo` : "")], ["Tasks / week", integer(week)],
-            ...(dollar ? [["Tasks / $", dollar < 10 ? dollar.toFixed(1) : integer(dollar)] as [string, string]] : []),
+            ...(dollar ? [["Tasks / week / $", dollar < 10 ? dollar.toFixed(1) : integer(dollar)] as [string, string]] : []),
             [o.metric?.label ?? "Score", fmtScore(p.observation.score, o.metric?.format)], ["Cost / task", price(p.observation.resources.cost)]]), best: false };
       });
     const keep = new Set(paretoN(out, [(q: any) => q.tasks, (q: any) => q.score], [true, true]).map((q: any) => q.key));
