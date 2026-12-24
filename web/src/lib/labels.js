@@ -77,8 +77,8 @@ export function familyVibrancy(items, { groupOf, familyOf, strengthOf }) {
   const out = new Map();
   for (const list of byFamily.values()) {
     const ranked = [...new Set(list.map(([, s]) => s))].sort((a, b) => b - a);
-    const step = ranked.length <= 1 ? 0 : 0.65 / (ranked.length - 1);
-    for (const [group, s] of list) out.set(group, 1 - ranked.indexOf(s) * step);
+    const step = ranked.length <= 1 ? 0 : Math.max(0.16, 0.65 / (ranked.length - 1));
+    for (const [group, s] of list) out.set(group, Math.max(0.2, 1 - ranked.indexOf(s) * step));
   }
   return out;
 }

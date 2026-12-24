@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createResource, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Site, mount } from "../app/shell";
 import { Section, Inset, Legend, Skeleton } from "../app/bits";
 import { Plot, basic } from "../app/plot";
@@ -87,7 +87,7 @@ function Subscriptions() {
   const [view, setView] = createSignal<View>((VIEWS.find((v) => v.id === params.get("view"))?.id) ?? "week");
   const [lens, setLens] = createSignal(params.get("lens") || "aa-intelligence");
   const [trendWindow, setTrendWindow] = createSignal<"weekly" | "five_hour">("weekly");
-  const [names, setNames] = createSignal(false);
+  const [names, setNames] = createSignal(true);
   const [focus, setFocus] = createSignal<string | null>(null);
   const [api, setApi] = createSignal<ChartApi | null>(null);
   createEffect(() => api()?.focus(focus()));
@@ -152,6 +152,26 @@ function Subscriptions() {
     .filter((row: any) => limitFilter() === "all" || row.window === limitFilter()));
   const point = (name: string) => ({ onMouseEnter: () => setFocus(name), onMouseLeave: () => setFocus(null), onFocusIn: () => setFocus(name), onFocusOut: () => setFocus(null) });
 
+  // The chart fills whatever viewport remains below the plan strip and stops above the fold.
+  let chartHost!: HTMLDivElement;
+  const [chartHeight, setChartHeight] = createSignal<number | null>(null);
+  const fitChart = () => {
+    if (!chartHost) return;
+    const scroller = chartHost.closest(".sb-scroll") as HTMLElement | null;
+    const top = chartHost.getBoundingClientRect().top + (scroller?.scrollTop ?? 0) - (scroller?.getBoundingClientRect().top ?? 0);
+    const scrollerTop = scroller?.getBoundingClientRect().top ?? 0;
+    setChartHeight(Math.max(320, Math.round(window.innerHeight - scrollerTop - top - 16)));
+  };
+  onMount(() => {
+    fitChart();
+    const strip = document.querySelector(".sb-plan-strip");
+    const observer = new ResizeObserver(fitChart);
+    if (strip) observer.observe(strip);
+    window.addEventListener("resize", fitChart);
+    requestAnimationFrame(fitChart);
+    onCleanup(() => { observer.disconnect(); window.removeEventListener("resize", fitChart); });
+  });
+
   return <Site page="subscriptions" title="Subscriptions" wide>
 
     <section class="sb-plan-strip" aria-label="Plans">
@@ -199,7 +219,7 @@ function Subscriptions() {
       <div class="sb-canvas-title">
         <h2 title={asked().read}>{view() === "value" ? `Value over time · ${trendWindow() === "weekly" ? "weekly limit" : "5-hour limit"}` : `${metric()?.label ?? ""} · ${asked().title.toLowerCase()}`}</h2>
       </div>
-      <div class="sb-canvas-chart sb-plan-chart">
+      <div class="sb-canvas-chart sb-plan-chart" ref={chartHost} style={chartHeight() ? { height: `${chartHeight()}px`, "min-height": "0" } : undefined}>
         <Show when={view() !== "value"} fallback={
           <Show when={activeTrend()} fallback={<Show when={!reports.loading} fallback={<Skeleton />}><div class="sb-chart-empty" style={{ height: "100%" }}>No confirmed windows yet</div></Show>}>
             <Plot plotly={basic} data={() => activeTrend()!.chart.traces} layout={() => ({ ...activeTrend()!.chart.layout, height: undefined, autosize: true })} label="Value over time" />

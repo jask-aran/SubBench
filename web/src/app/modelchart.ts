@@ -76,6 +76,7 @@ export function option2d(o: {
     strengthOf: (r: Row) => r.score ?? 0,
   });
   const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
+  const labelColour = (r: Row) => vibrantColor(r.colour, Math.max(0.62, vibrancy.get(r.group || r.key) ?? 1));
   const namedRows: Row[] = o.labels ? groupAnnotations(
     o.rows.filter((r) => (r.named || r.fit) && !r.dim),
     (r: Row) => r.group || r.key,
@@ -120,7 +121,7 @@ export function option2d(o: {
       },
       // One annotation per model, at its best point; the hover card still names every effort level.
       label: { show: named, formatter: modelLabel(r.short), position: leftOf(r) ? "left" : "right",
-        ...labelStyle(colour, { fontSize: 12, distance: 8 }) },
+        ...labelStyle(labelColour(r), { fontSize: 12, distance: 8 }) },
     };
   };
   const labelled = {
@@ -195,6 +196,7 @@ export function option3d(o: {
     strengthOf: (r: Row) => r.score ?? r.v[1],
   });
   const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
+  const labelColour = (r: Row) => vibrantColor(r.colour, Math.max(0.62, vibrancy.get(r.group || r.key) ?? 1));
   const axis = (a: Axis) => ({
     type: "value", name: a.title, scale: true,
     nameTextStyle: { color: p.muted, fontFamily: p.sans, fontSize: 12 },
@@ -259,7 +261,7 @@ export function option3d(o: {
   });
   if (o.labels) for (const r of toName) {
     series.push({ type: "scatter3D", data: [{ ...item(r), name: modelLabel(r.short) }], symbolSize: r.best ? 12 : 7,
-      label: { show: true, formatter: "{b}", color: modelColour(r), fontFamily: p.sans, fontSize: 13, fontWeight: 600, distance: 3 },
+      label: { show: true, formatter: "{b}", color: labelColour(r), fontFamily: p.sans, fontSize: 13, fontWeight: 600, distance: 3 },
       emphasis: { itemStyle: { color: p.ink } } });
   }
   const view = VIEWS3D[o.view] ?? VIEWS3D.iso;
@@ -304,12 +306,21 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     return String(+v.toFixed(1));
   };
   const allPoints = o.plans.flatMap((plan) => plan.points);
+  const taskValues = allPoints.map((q) => Number(q.tasks)).filter((v) => Number.isFinite(v) && v > 0);
+  const taskMax = (() => {
+    if (!taskValues.length) return undefined;
+    const peak = Math.max(...taskValues) * 1.06;
+    const power = 10 ** Math.floor(Math.log10(peak));
+    const step = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((m) => m * power >= peak) ?? 10;
+    return step * power;
+  })();
   const vibrancy = familyVibrancy(allPoints, {
     groupOf: (q: any) => q.group,
     familyOf: (q: any) => q.family,
     strengthOf: (q: any) => q.score,
   });
   const modelColour = (q: any) => vibrantColor(familyColor(q.family || ""), vibrancy.get(q.group) ?? 1);
+  const labelColour = (q: any) => vibrantColor(familyColor(q.family || ""), Math.max(0.62, vibrancy.get(q.group) ?? 1));
   // One annotation per model: on the focused plan when it covers the model, otherwise on the curve
   // reaching furthest right, and once per contiguous effort range on that curve.
   const curves = o.plans.map((plan) => ({
@@ -334,19 +345,21 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     const labelled = labelsByPlan.get(planIndex);
     // Non-best models stay as a faint backdrop for hover; the plan's trade-off curve is the readable line.
     series.push({
-      type: "scatter", name: plan.name, z: 2, symbolSize: 5, silent: false,
+      type: "scatter", name: plan.name, z: 2, symbolSize: 6, silent: false,
       data: plan.points.filter((q) => !q.best).map((q) => ({ name: q.key, value: [q.tasks, q.score], hover: q.hover,
-        itemStyle: { color: alpha(modelColour(q), 0.2), borderWidth: 0 } })),
+        symbolSize: 5 + 2 * (vibrancy.get(q.group) ?? 1),
+        itemStyle: { color: alpha(modelColour(q), 0.22), borderWidth: 0 } })),
       itemStyle: { color: alpha(colour, 0.2), borderWidth: 0 },
       emphasis: { focus: "series", itemStyle: { opacity: 0.75 } },
       blur: { itemStyle: { opacity: 0.08 } },
     });
     series.push({
-      type: "line", name: plan.name, z: 3, symbol: "circle", symbolSize: 8, smooth: false,
+      type: "line", name: plan.name, z: 3, symbol: "circle", symbolSize: 10, smooth: false,
       data: best.map((q) => ({ name: q.key, value: [q.tasks, q.score], hover: q.hover,
+        symbolSize: 8 + 3.5 * (vibrancy.get(q.group) ?? 1),
         itemStyle: { color: modelColour(q), borderColor: p.card, borderWidth: 1.6 },
         label: labelled?.has(q.key)
-          ? { show: true, formatter: modelLabel(q.short || q.label), position: "top", ...labelStyle(modelColour(q), { fontSize: 11, distance: 6 }) }
+          ? { show: true, formatter: modelLabel(q.short || q.label), position: "top", ...labelStyle(labelColour(q), { fontSize: 11, distance: 6 }) }
           : { show: false } })),
       lineStyle: { color: colour, width: 3, type: plan.dash ? "dashed" : "solid" },
       itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
@@ -367,8 +380,11 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     backgroundColor: "transparent", textStyle: { fontFamily: p.sans }, animationDuration: 250,
     grid: { left: 68, right: 152, top: 18, bottom: 58 },
     tooltip: tooltip(p),
-    xAxis: axis({ title: o.perDollar ? "Tasks / week / $" : "Tasks / week", log: true, unit: o.perDollar ? undefined : "integer", higherBetter: true },
-      o.perDollar ? "Tasks per week per $ of plan price · log" : "Typical tasks per week · log", true),
+    xAxis: {
+      ...axis({ title: o.perDollar ? "Tasks / week / $" : "Tasks / week", log: true, unit: o.perDollar ? undefined : "integer", higherBetter: true },
+        o.perDollar ? "Tasks per week per $ of plan price · log" : "Typical tasks per week · log", true),
+      ...(taskMax ? { max: taskMax } : {}),
+    },
     yAxis: axis(o.score, o.score.title, false),
     dataZoom: [{ type: "inside", xAxisIndex: 0, filterMode: "none" }, { type: "inside", yAxisIndex: 0, filterMode: "none" }],
     series,
