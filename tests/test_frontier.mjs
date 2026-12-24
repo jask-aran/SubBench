@@ -82,15 +82,22 @@ test("a family keeps its colour slot; an unknown family folds into Other", () =>
   assert.equal(familyColor("Some Lab"), "var(--series-other)");
 });
 
-test("the shipped bundle loads, and its headline lenses can be charted and drawn as a surface", () => {
+test("the shipped bundle loads, and its headline lenses can be charted", () => {
   const bundle = JSON.parse(readFileSync(new URL("../web/public/data/frontier.json", import.meta.url), "utf8"));
   const index = indexBundle(bundle);
   assert.ok(points(index, "aa-intelligence").length > 20);
   assert.ok(availableResources(points(index, "aa-intelligence")).includes("cost"));
-  // Every Intelligence Index evaluation carries its own cost and time, so each one can be a surface.
-  const surfaces = surfaceMetrics(index).map((m) => m.id);
-  assert.ok(surfaces.includes("aa-intelligence"));
-  assert.ok(surfaces.filter((id) => id.startsWith("aa-eval-")).length >= 5);
+  assert.ok(surfaceMetrics(index).some((m) => m.id === "aa-intelligence"));
+  // Every Intelligence Index evaluation carries its own score and cost. Artificial
+  // Analysis stopped publishing per-evaluation token counts in late 2026, so their
+  // cost can be charted but not a cost-and-time surface.
+  const evaluations = [...index.metrics.values()].filter((m) => m.id.startsWith("aa-eval-"));
+  assert.ok(evaluations.length >= 5);
+  for (const metric of evaluations) {
+    const list = points(index, metric.id);
+    assert.ok(list.length > 0, metric.id);
+    assert.ok(availableResources(list).includes("cost"), metric.id);
+  }
 });
 
 import { paretoN, axisValue, higherIsBetter, axisIsLog, attainmentGridBy, scoreLookup } from "../web/src/lib/frontier.js";

@@ -542,7 +542,8 @@ function Models() {
             <h2>{asked()?.title ?? (view() === "plans" ? (basis() === "price" ? `${meta()?.label ?? ""} by tasks per week and plan price` : `${meta()?.label ?? ""} by tasks per ${perDollar() ? "dollar" : "week"}`)
               : `${title(yAxis())} against ${title(xAxis())}${is3d() ? (orbit() ? ` and ${title(zAxis())}` : `, coloured by ${title(zAxis())}`) : ""}`)}</h2>
             <p>{asked() ? `${meta()?.label ?? ""}. ${asked()!.read}` : `${meta()?.label ?? ""}. ${items().length} models have all of these.`}
-              <Show when={view() === "chart" && agreement()}>{(a) => <> <b>They {agreeWords(a().r)}: r = {a().r.toFixed(2)} over {a().n} models.</b></>}</Show></p>
+              <Show when={view() === "chart" && agreement()}>{(a) => <> <b>They {agreeWords(a().r)}: r = {a().r.toFixed(2)} over {a().n} models.</b></>}</Show>
+              <Show when={index()?.bundle?.generated_at}>{(at) => <> <span class="muted">Benchmark snapshot {String(at()).slice(0, 10)}.</span></>}</Show></p>
           </div>
           <div class="sb-chart-legend">
             <Show when={view() === "chart"}>

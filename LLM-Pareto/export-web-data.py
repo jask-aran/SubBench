@@ -257,6 +257,38 @@ def deep_effort_slug(model: str, effort: str) -> str:
     return f"{model}-{effort}"
 
 
+def normalise_slug(value: str) -> str:
+    """The common key for a model name written with dots, spaces or hyphens.
+
+    Artificial Analysis writes releases with dots turned into hyphens
+    ("claude-opus-5-6"); DeepSWE and FrontierCode name the same model with dots or
+    spaces ("claude-opus-5.6", "Claude Opus 5.6"). Matching the raw slug leaves one
+    model as two disconnected entities, each with only half the benchmark lenses.
+    """
+    return re.sub(r"[^a-z0-9]+", "-", str(value).lower()).strip("-")
+
+
+class SlugResolver:
+    """Resolve a benchmark's model name to the entity the AA records already carry."""
+
+    def __init__(self, entities: dict[str, dict[str, dict[str, Any]]]) -> None:
+        self.ids: dict[str, str] = {}
+        labels: dict[str, set[str]] = defaultdict(set)
+        for entity in entities["model"].values():
+            identifier = entity["id"]
+            self.ids.setdefault(normalise_slug(identifier), identifier)
+            label = entity.get("label")
+            if isinstance(label, str):
+                for text in (label, re.split(r" \(", label, maxsplit=1)[0]):
+                    if key := normalise_slug(text):
+                        labels[key].add(identifier)
+        self.labels = {key: next(iter(values)) for key, values in labels.items() if len(values) == 1}
+
+    def resolve(self, name: str) -> str:
+        key = normalise_slug(name)
+        return self.ids.get(key) or self.labels.get(key) or key
+
+
 def observation(
     entity_type: str,
     entity_id: str,
@@ -301,6 +333,7 @@ def main() -> None:
 
     entities: dict[str, dict[str, dict[str, Any]]] = {"model": {}, "agent": {}}
     observations: list[dict[str, Any]] = []
+    # Built after the AA records are added so benchmark rows can join them.
     metric_counts: defaultdict[str, int] = defaultdict(int)
 
     metrics: list[dict[str, Any]] = [
@@ -475,9 +508,10 @@ def main() -> None:
             )
             metric_counts[metric_id] += 1
 
+    resolver = SlugResolver(entities)
     deepswe_rows = json.loads(DEEPSWE_PATH.read_text(encoding="utf-8"))
     for row in deepswe_rows:
-        slug = deep_effort_slug(row["model"], row["effort"])
+        slug = resolver.resolve(deep_effort_slug(row["model"], row["effort"]))
         if slug not in entities["model"]:
             family = infer_family(row["model"])
             entities["model"][slug] = {
@@ -525,7 +559,7 @@ def main() -> None:
         fc_data = json.loads(FRONTIERCODE_PATH.read_text(encoding="utf-8"))
         if fc_data.get("status") == "success":
             for row in fc_data["data"]["results"]:
-                slug = row["model"].replace(" ", "-").lower()
+                slug = resolver.resolve(row["model"])
                 if slug not in entities["model"]:
                     family = infer_family(row["model"])
                     entities["model"][slug] = {

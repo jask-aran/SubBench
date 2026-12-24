@@ -53,6 +53,7 @@ INDEX_EVALUATION_LABELS = {
     "terminalbench-4-0": "Terminal-Bench 4.0",
     "terminalbench-4-1": "Terminal-Bench 4.1",
     "terminal-bench-science": "Terminal-Bench Science",
+    "frontierphysics": "FrontierPhysics",
     "frontiercode-2-0": "FrontierCode 2.0",
     "omniscience": "AA Omniscience",
     "gdp-pdf": "GDP-PDF",
@@ -85,11 +86,12 @@ EVALUATION_FIELDS = {
     "terminalBench40": "terminal_bench_4_0",
     "terminalBench41": "terminal_bench_4_1",
     "terminalBenchScience": "terminal_bench_science",
-    "frontierCode": "frontiercode",
-    "frontierCode20": "frontiercode_2_0",
+    "frontierphysics": "frontierphysics",
+    "frontiercode": "frontiercode",
+    "frontiercode20": "frontiercode_2_0",
     "hleDiamond": "hle_diamond",
     "critptAgenticHard": "critpt_agentic_hard",
-    "automationBenchPartialScore": "automationbench_partial",
+    "automationbenchPartialScore": "automationbench_partial",
     "healthbench": "healthbench",
 }
 
@@ -546,16 +548,19 @@ def evaluation_schema(
 # tokens / the index's own output speed is exact for all 102 models with a time.
 INDEX_EVALUATIONS: dict[str, tuple[float, int, str, tuple[str, ...]]] = {
     "aa-briefcase": (0.15, 91, "briefcase", ("briefcaseBreakdown", "overall", "elo")),
-    "automationbench-aa": (0.05, 657, "automationBench", ("automationBenchPartialScore",)),
+    "automationbench-aa": (0.05, 657, "automationbench", ("automationbenchPartialScore",)),
     "terminalbench-4-0": (0.10, 66, "terminalBench40", ("terminalBench40",)),
     # Terminal-Bench 4.1 (2026-12) keeps 4.0's 66 tasks with stricter verifiers. AA moves models
     # to it as it rescores them, so for now a record lists one or the other, never both.
     "terminalbench-4-1": (0.10, 66, "terminalBench41", ("terminalBench41",)),
-    "frontiercode-2-0": (0.15, 132, "frontierCode20", ("frontierCode20",)),
+    "frontiercode-2-0": (0.15, 132, "frontiercode20", ("frontiercode20",)),
     "omniscience": (0.15, 3000, "omniscience", ("omniscience",)),
     "gdp-pdf": (0.05, 100, "gdpPdf", ("gdpPdfAllPass",)),
     "hle-diamond": (0.10, 1000, "hleDiamond", ("hleDiamond",)),
     "critpt-v2-hard": (0.10, 40, "critptAgenticHard", ("critptAgenticHard",)),
+    # FrontierPhysics (2026-12) occupies CritPt v2 Hard's 10% slot in the records that
+    # carry it; the two do not appear together. Its page says AA runs 54 tasks.
+    "frontierphysics": (0.10, 54, "frontierphysics", ("frontierphysics",)),
     "terminal-bench-science": (0.15, 70, "terminalBenchScience", ("terminalBenchScience",)),
 }
 

@@ -129,8 +129,12 @@ class RebuiltEvaluationsTest(unittest.TestCase):
 
     def test_archived_tokens_are_carried_only_while_they_reproduce_the_index_tokens(self) -> None:
         # Index output tokens per task are the weighted sum of the per-evaluation tokens.
-        # A model has Terminal-Bench 4.0 or 4.1, not both; its weights sum to 1.
-        known = {slug: 1000.0 for slug in aa.INDEX_EVALUATIONS if slug != "terminalbench-4-1"}
+        # A model has one of each alternative pair (Terminal-Bench 4.0/4.1 and
+        # CritPt v2 Hard/FrontierPhysics), not both; its weights sum to 1.
+        known = {
+            slug: 1000.0 for slug in aa.INDEX_EVALUATIONS
+            if slug not in ("terminalbench-4-1", "frontierphysics")
+        }
         record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
         self.assertTrue(aa.carry_eval_tokens(record, known))
         [row] = aa.index_evaluations(record)
@@ -149,7 +153,38 @@ class RebuiltEvaluationsTest(unittest.TestCase):
         self.assertAlmostEqual(row["cost_per_task"], 3.0)
 
     def test_tokens_carry_for_a_model_on_terminal_bench_4_1(self) -> None:
-        known = {slug: 1000.0 for slug in aa.INDEX_EVALUATIONS if slug != "terminalbench-4-0"}
+        known = {
+            slug: 1000.0 for slug in aa.INDEX_EVALUATIONS
+            if slug not in ("terminalbench-4-0", "frontierphysics")
+        }
+        record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
+        self.assertTrue(aa.carry_eval_tokens(record, known))
+
+    def test_automation_and_frontiercode_scores_use_the_record_keys(self) -> None:
+        record = self.record(automationbenchPartialScore=0.81, frontiercode20=0.52)
+        record["intelligenceIndexCostPerTask"]["evaluations"] = [
+            {"slug": "automationbench-aa", "weightedCostPerTask": 0.05},
+            {"slug": "frontiercode-2-0", "weightedCostPerTask": 0.15},
+        ]
+        rows = {row["slug"]: row for row in aa.index_evaluations(record)}
+        self.assertEqual(rows["automationbench-aa"]["score"], 0.81)
+        self.assertEqual(rows["frontiercode-2-0"]["score"], 0.52)
+
+    def test_frontier_physics_is_a_known_evaluation(self) -> None:
+        record = self.record(frontierphysics=0.34)
+        record["intelligenceIndexCostPerTask"]["evaluations"] = [
+            {"slug": "frontierphysics", "weightedCostPerTask": 0.2}
+        ]
+        [row] = aa.index_evaluations(record)
+        self.assertEqual(row["label"], "FrontierPhysics")
+        self.assertEqual(row["score"], 0.34)
+        self.assertAlmostEqual(row["cost_per_task"], 2.0)  # 0.2 weighted / 0.10 weight
+
+    def test_frontier_physics_tokens_carry_with_the_evolving_index(self) -> None:
+        known = {
+            slug: 1000.0 for slug in aa.INDEX_EVALUATIONS
+            if slug not in ("terminalbench-4-0", "critpt-v2-hard")
+        }
         record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
         self.assertTrue(aa.carry_eval_tokens(record, known))
 
