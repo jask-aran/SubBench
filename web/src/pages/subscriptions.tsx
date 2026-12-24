@@ -183,21 +183,28 @@ function Subscriptions() {
                 <span class="sb-plan-summary-name"><Swatch colour={item.plan.colour} />{item.plan.name}</span>
                 <span class="sb-plan-summary-price">{item.plan.monthly ? `$${item.plan.monthly}/mo` : "scoped limit"}</span>
               </div>
-              <div class="sb-plan-summary-value">{money(item.plan.value)}<small>/ week typical</small></div>
+              <div class="sb-plan-summary-value">{money(item.plan.value)}<small>/ typical week</small></div>
               <div class="sb-plan-summary-meta">
                 <Show when={item.plan.multiple} fallback={<>≈ <b>{money(item.plan.value * 52 / 12)}</b> / month</>}>
-                  <b>{item.plan.multiple!.toFixed(1)}×</b> its ${item.plan.monthly} price
+                  <span title="Typical weekly API-equivalent value divided by the weekly share of this plan's price">
+                    <b>{item.plan.multiple!.toFixed(1)}×</b> its price</span>
                 </Show>
               </div>
               <div class="sb-plan-summary-limits">
-                <span title={fiveHourTitle(item.fiveHour)}>5-hour <b>{fiveHourText(item.fiveHour)}</b></span>
+                <span class="sb-plan-summary-fact" title={fiveHourTitle(item.fiveHour)}><span class="sb-plan-fact-label">5-hour</span> <b>{fiveHourText(item.fiveHour)}</b></span>
                 <Show when={item.live}>{(live: any) =>
-                  <span class="sb-plan-summary-live" title={`${range(live())} · ${Math.round(live().covered_quota_percent ?? 0)}% of the limit measured`}>now {money(live().estimate_usd)} · {Math.round(live().covered_quota_percent ?? 0)}% measured</span>}</Show>
+                  <span class="sb-plan-summary-fact sb-plan-summary-live" title={`${range(live())} · ${Math.round(live().covered_quota_percent ?? 0)}% of the limit measured`}>
+                    <span class="sb-plan-fact-label">this week</span> <b>{money(live().estimate_usd)}</b>
+                    <small>{Math.round(live().covered_quota_percent ?? 0)}% measured</small>
+                  </span>}</Show>
               </div>
               <Show when={item.scoped.length}>
                 <div class="sb-plan-summary-scoped">
                   <For each={item.scoped}>{(other) =>
-                    <span title="Scoped limit included in this plan"><Swatch colour={other.colour} />{other.name.split(" · ").slice(1).join(" · ")} <b>{money(other.value)}</b> / week</span>}</For>
+                    <span class="sb-plan-summary-scoped-item" title="Scoped limit included in this plan">
+                      <span class="sb-plan-fact-label"><Swatch colour={other.colour} />{other.name.split(" · ").slice(1).join(" · ")} limit</span>
+                      <b>{money(other.value)}</b><span class="sb-plan-scoped-unit">/ typical week</span>
+                    </span>}</For>
                 </div>
               </Show>
             </article>}</For>
