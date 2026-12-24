@@ -2,7 +2,7 @@ import { hoverHTML } from "./charts";
 import { productColors } from "./data";
 import type { PlanSeries } from "./modelchart";
 // @ts-ignore
-import { planPrice, valueMultiple } from "../lib/plans.js";
+import { planPrice, planWeeklyValue, valueMultiple } from "../lib/plans.js";
 // @ts-ignore
 import { price, integer, score as fmtScore } from "../lib/format.js";
 // @ts-ignore
@@ -22,15 +22,19 @@ export type Plan = {
 const scopeOf = (name: string) => name.split(" · ")[1]?.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || null;
 
 /** Every plan SubBench has measured, pooled across the accounts that report it, from `personal(...).products`. */
-export function measuredPlans(products: any[]): Plan[] {
+export function measuredPlans(products: any[], windows: any[] = []): Plan[] {
   const list = products.filter((item: any) => item.card.provider);
   const colours = productColors(list.map((item: any) => ({ name: item.card.name, provider: item.card.provider })));
   return list
-    .map((item: any) => ({
-      name: item.card.name, provider: item.card.provider, scope: scopeOf(item.card.name), value: item.headline.value, kind: item.headline.kind,
-      accounts: item.headline.row?.account_count ?? 1, monthly: planPrice(item.card.name)?.monthly ?? null,
-      multiple: valueMultiple(item.card.name, item.headline.value), colour: colours.get(item.card.name) ?? "var(--series-other)",
-    }))
+    .map((item: any) => {
+      const weekly = planWeeklyValue(item.card.name, item.headline, windows);
+      return {
+        name: item.card.name, provider: item.card.provider, scope: scopeOf(item.card.name), value: weekly.value, kind: weekly.kind,
+        accounts: item.headline.row?.account_count ?? 1, monthly: planPrice(item.card.name)?.monthly ?? null,
+        multiple: valueMultiple(item.card.name, weekly.value), colour: colours.get(item.card.name) ?? "var(--series-other)",
+      };
+    })
+    .filter((plan: Plan) => Number.isFinite(plan.value) && plan.value > 0)
     .sort((a: Plan, b: Plan) => a.provider.localeCompare(b.provider) || a.value - b.value);
 }
 

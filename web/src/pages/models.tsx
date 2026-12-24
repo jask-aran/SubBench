@@ -36,7 +36,7 @@ function Models() {
   const [reports] = createResource(loadReports);
   const me = createMemo(() => (index() ? personal(index()!, reports() ?? null) : null));
   const weekly = () => me()?.products[0]?.headline.value ?? null;
-  const plans = createMemo<Plan[]>(() => measuredPlans(me()?.products ?? []));
+  const plans = createMemo<Plan[]>(() => measuredPlans(me()?.products ?? [], reports()?.history?.windows ?? []));
   const covers = (plan: Plan, entity: any) => coversPlan(plans(), plan, entity);
   const plansFor = (entity: any) => plans().filter((plan) => covers(plan, entity));
   const planNamed = (axis: string) => plans().find((plan) => `sub:${plan.name}` === axis) ?? null;

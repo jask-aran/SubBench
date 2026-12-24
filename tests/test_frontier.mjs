@@ -146,7 +146,7 @@ test("the general attainment grid matches the cost-time one", () => {
   assert.equal(g.cells[0][0].entity.id, "a");
 });
 
-import { planPrice, valueMultiple, tasksPerDollar } from "../web/src/lib/plans.js";
+import { planPrice, valueMultiple, tasksPerDollar, latestCompletedWeekly, planWeeklyValue } from "../web/src/lib/plans.js";
 
 test("plans have a monthly list price and a weekly share of it", () => {
   assert.equal(planPrice("Claude Max 5X").monthly, 100);
@@ -160,4 +160,22 @@ test("value per dollar compares plans of different sizes on one scale", () => {
   assert.equal(valueMultiple("Unknown", 100), null);
   // 100 tasks a week on a $20 plan: 100 / (20 * 12 / 52) tasks per dollar.
   assert.ok(Math.abs(tasksPerDollar("Claude Pro", 200, 2) - 100 / (20 * 12 / 52)) < 1e-9);
+});
+
+
+test("cross-plan comparisons use a completed weekly window rather than a live partial week", () => {
+  const now = Date.parse("2026-12-24T12:00:00Z");
+  const windows = [
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-14T19:00:00+00:00", estimate_usd: 277.55, tier: "provisional" },
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-21T19:00:00+00:00", estimate_usd: 313.80, tier: "provisional" },
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-28T19:00:00+00:00", estimate_usd: 773.62, tier: "provisional" },
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-21T19:00:00+00:00~via~five_hour", estimate_usd: 999, tier: "confirmed" },
+    { product: "Claude Pro", window: "five_hour", reset_key: "2026-12-23T14:30:00+00:00", estimate_usd: 81.65, tier: "confirmed" },
+  ];
+  const live = { kind: "live", value: 773.62 };
+  assert.deepEqual(planWeeklyValue("Claude Pro", live, windows, now), { value: 313.80, kind: "completed" });
+  assert.equal(latestCompletedWeekly(windows, "Claude Pro", now).tier, "provisional");
+  assert.deepEqual(planWeeklyValue("Claude Pro", { kind: "settled", value: 1421.45 }, windows, now),
+    { value: 1421.45, kind: "settled" });
+  assert.deepEqual(planWeeklyValue("New Plan", live, [], now), { value: 773.62, kind: "live" });
 });

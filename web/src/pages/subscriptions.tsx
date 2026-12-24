@@ -49,7 +49,7 @@ function Subscriptions() {
     return summaryCards(h.products || [], h.windows || [], h.products_likely || [], h.products_open || []);
   });
   const colours = createMemo(() => productColors(cards().map((c: any) => ({ name: c.name, provider: c.provider }))));
-  const plans = createMemo(() => measuredPlans(me()?.products ?? []));
+  const plans = createMemo(() => measuredPlans(me()?.products ?? [], history()?.windows ?? []));
   // Plans in one list, by provider and then by weekly value, so like sits beside like.
   const ordered = createMemo(() => {
     const weekly = (card: any) => card.limits.find((l: any) => l.window.key === "weekly")?.row?.estimate_usd ?? Infinity;
