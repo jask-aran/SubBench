@@ -177,16 +177,12 @@ test("cross-plan comparisons use a typical recent completed week, not a live par
   const live = { kind: "live", value: 773.62 };
   assert.equal(recentCompletedWeekly(windows, "Claude Pro", now).length, 2);
   assert.equal(typicalWeeklyValue(windows, "Claude Pro", now).value, (277.55 + 313.80) / 2);
-  // A window with more covered quota carries more weight in the typical figure.
-  const weighted = windows.map((row, i) => i === 0 ? { ...row, covered_quota_percent: 18 } : i === 1 ? { ...row, covered_quota_percent: 63 } : row);
-  assert.equal(typicalWeeklyValue(weighted, "Claude Pro", now).value, 313.80);
-  assert.equal(typicalWeeklyValue(windows, "Claude Pro", now).value, (277.55 + 313.80) / 2);
   // Odd counts take the middle of the recent completed weeks: one promotion week cannot
-  // move the typical figure to its own extreme.
+  // move the typical figure to its own extreme, whatever quota it covered.
   const three = [
-    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-07T19:00:00+00:00", estimate_usd: 300, tier: "confirmed" },
-    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-14T19:00:00+00:00", estimate_usd: 310, tier: "confirmed" },
-    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-21T19:00:00+00:00", estimate_usd: 900, tier: "confirmed" },
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-07T19:00:00+00:00", estimate_usd: 300, tier: "confirmed", covered_quota_percent: 40 },
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-14T19:00:00+00:00", estimate_usd: 310, tier: "confirmed", covered_quota_percent: 35 },
+    { product: "Claude Pro", window: "weekly", reset_key: "2026-12-21T19:00:00+00:00", estimate_usd: 900, tier: "confirmed", covered_quota_percent: 100 },
   ];
   assert.equal(typicalWeeklyValue(three, "Claude Pro", now).value, 310);
   assert.equal(typicalWeeklyValue(windows, "Claude Max 5X · Fable", now).value, 700);

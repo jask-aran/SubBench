@@ -54,7 +54,7 @@ export function recentCompletedWeekly(windows = [], productName, now = Date.now(
     const at = Date.parse(row.reset_key);
     const value = Number(row.estimate_usd);
     if (!Number.isFinite(at) || at > now || at < cutoff || !(value > 0)) continue;
-    rows.push({ at, value, covered_quota_percent: Number(row.covered_quota_percent) || 0, tier: row.tier || null, reset_key: row.reset_key });
+    rows.push({ at, value, tier: row.tier || null, reset_key: row.reset_key });
   }
   return rows.sort((a, b) => a.at - b.at);
 }
@@ -62,19 +62,11 @@ export function recentCompletedWeekly(windows = [], productName, now = Date.now(
 export function typicalWeeklyValue(windows = [], productName, now = Date.now()) {
   const rows = recentCompletedWeekly(windows, productName, now);
   if (!rows.length) return null;
-  // Each finished week counts for the quota it actually measured, like the server's
-  // pooled product estimate: a week with 18 measured points says less than one with 80.
-  const weighted = rows
-    .map((row) => ({ value: row.value, weight: row.covered_quota_percent > 0 ? row.covered_quota_percent : 1 }))
-    .sort((a, b) => a.value - b.value);
-  const half = weighted.reduce((sum, row) => sum + row.weight, 0) / 2;
-  let seen = 0;
-  let value = weighted[weighted.length - 1].value;
-  for (let i = 0; i < weighted.length; i++) {
-    seen += weighted[i].weight;
-    if (seen > half + 1e-12 || i + 1 === weighted.length) { value = weighted[i].value; break; }
-    if (Math.abs(seen - half) <= 1e-12) { value = (weighted[i].value + weighted[i + 1].value) / 2; break; }
-  }
+  // Each finished week counts once, so a high-coverage promotion week cannot outvote the
+  // ordinary weeks beside it: the median of three weeks ignores one extreme week.
+  const values = rows.map((row) => row.value).sort((a, b) => a - b);
+  const middle = Math.floor(values.length / 2);
+  const value = values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
   return { value, window_count: rows.length, latest_reset: rows[rows.length - 1].reset_key };
 }
 
