@@ -1,6 +1,11 @@
 import { alpha, fontOf, mix, token, SEQUENTIAL } from "./tokens";
+import { vibrantColor, labelStyle } from "./annotations";
 // @ts-ignore
 import { price, duration, integer } from "../lib/format.js";
+// @ts-ignore
+import { modelLabel, groupAnnotations, curveLabels, familyVibrancy } from "../lib/labels.js";
+// @ts-ignore
+import { familyColor } from "../lib/frontier.js";
 import type { Size } from "./echart";
 
 /* ECharts options for the Models chart: any two axes in 2D, any three in 3D, one engine for both. */
@@ -9,6 +14,8 @@ export type Axis = { title: string; log: boolean; unit?: string; percent?: boole
 export type Row = {
   key: string; label: string; short: string; colour: string; group: string; hover: string;
   v: number[]; best: boolean; mine: boolean; pinned: boolean; dim: boolean; named: boolean;
+  /** Model family and its score on the chosen benchmark, for shared-hue vibrancy. */
+  family?: string; score?: number;
   /** The best model inside the reader's limits: ringed and named wherever it is. */
   fit?: boolean;
 };
@@ -63,6 +70,20 @@ export function option2d(o: {
   const xAxis = { ...axis(ax, "x"), name: ax.title + (ax.log ? " · log" : "") };
   const yAxis = { ...axis(ay, "y"), name: ay.title + (ay.log ? " · log" : "") };
   const series: any[] = [];
+  const vibrancy = familyVibrancy(o.rows, {
+    groupOf: (r: Row) => r.group || r.key,
+    familyOf: (r: Row) => r.family ?? r.colour,
+    strengthOf: (r: Row) => r.score ?? 0,
+  });
+  const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
+  const namedRows: Row[] = o.labels ? groupAnnotations(
+    o.rows.filter((r) => (r.named || r.fit) && !r.dim),
+    (r: Row) => r.group || r.key,
+    (a: Row, b: Row) => Number(!!a.fit) - Number(!!b.fit)
+      || Number(!!a.mine || !!a.pinned) - Number(!!b.mine || !!b.pinned)
+      || Number(!!a.best) - Number(!!b.best) || b.v[1] - a.v[1],
+  ) : [];
+  const labelKeys = new Set(namedRows.map((r: Row) => r.key));
 
   // Tier lines join one model's reasoning tiers, so its trade-off reads as one curve.
   if (o.tiers) {
@@ -72,7 +93,7 @@ export function option2d(o: {
       if (g.length < 2) continue;
       g.sort((a, b) => a.v[0] - b.v[0]);
       series.push({ type: "line", silent: true, symbol: "none", z: 1, data: g.map((r) => [r.v[0], r.v[1]]),
-        lineStyle: { color: alpha(token(g[0].colour), 0.32), width: 1.2 }, animation: false });
+        lineStyle: { color: alpha(modelColour(g[0]), 0.62), width: 1.8 }, animation: false });
     }
   }
   // The staircase of best trade-offs: below and right of it is paying for nothing.
@@ -88,20 +109,21 @@ export function option2d(o: {
   const [x0, x1] = [Math.min(...shown), Math.max(...shown)];
   const leftOf = (r: Row) => x1 > x0 && (place(r.v[0]) - x0) / (x1 - x0) > 0.72;
   const point = (r: Row) => {
-    const named = o.labels && r.named && !r.dim;
+    const named = labelKeys.has(r.key);
+    const colour = modelColour(r);
     return {
       name: r.key, value: o.colourAxis ? [r.v[0], r.v[1], r.v[2]] : [r.v[0], r.v[1]], hover: r.hover,
       symbolSize: r.best ? 11 : 8,
       itemStyle: {
-        ...(o.colourAxis ? {} : { color: token(r.colour) }), opacity: r.dim ? 0.15 : 1,
+        ...(o.colourAxis ? {} : { color: colour }), opacity: r.dim ? 0.15 : 1,
         borderColor: r.best && !r.dim ? p.ink : p.card, borderWidth: r.best && !r.dim ? 1.6 : 1,
       },
-      // Named points carry their label in a gutter at the right, joined by a faint leader line.
-      label: { show: named, formatter: tidy(r.short), color: o.colourAxis ? p.ink : token(r.colour), position: leftOf(r) ? "left" : "right" },
+      // One annotation per model, at its best point; the hover card still names every effort level.
+      label: { show: named, formatter: modelLabel(r.short), position: leftOf(r) ? "left" : "right",
+        ...labelStyle(colour, { fontSize: 12, distance: 8 }) },
     };
   };
   const labelled = {
-    label: { fontFamily: p.sans, fontSize: 12, distance: 8 },
     // Names that would cover another are hidden; the hover card still names every point.
     labelLayout: { hideOverlap: true },
   };
@@ -123,8 +145,8 @@ export function option2d(o: {
   // The best fit inside the reader's limits: a double ring and its name, whatever else is named.
   const fit = o.rows.find((r) => r.fit);
   if (fit) series.push({ type: "scatter", z: 6, silent: true, symbol: "circle", symbolSize: 28,
-    data: [{ value: [fit.v[0], fit.v[1]], label: { show: true, formatter: `Best fit · ${tidy(fit.short)}`, position: "top", distance: 10,
-      color: p.ink, fontFamily: p.sans, fontSize: 12, fontWeight: 600, backgroundColor: p.pop, padding: [3, 6], borderRadius: 6 } }],
+    data: [{ value: [fit.v[0], fit.v[1]], label: { show: true, formatter: `Best fit · ${modelLabel(fit.short)}`, position: "top",
+      ...labelStyle(p.ink, { fontSize: 12, fontWeight: 600, distance: 10 }), backgroundColor: p.pop } }],
     itemStyle: { color: "rgba(0,0,0,0)", borderColor: p.ink, borderWidth: 2.4 } });
 
   return {
@@ -153,9 +175,6 @@ export const VIEWS3D: Record<string, { alpha: number; beta: number }> = {
   iso: { alpha: 22, beta: 38 }, front: { alpha: 0, beta: 0 }, side: { alpha: 0, beta: 90 }, top: { alpha: 89, beta: 0 },
 };
 
-// "Claude Opus 5.5 (max with fallback)" -> "Claude Opus 5.5 (max)": a 3D label has little room.
-const tidy = (name: string) => name.replace(/\(([a-z]+)[^)]*\)/i, "($1)");
-
 // echarts-gl's axes are linear; a log axis is drawn on log10 values with labels in the data's units.
 const lg = (a: Axis) => (v: number) => (a.log ? Math.log10(v) : v);
 
@@ -170,6 +189,12 @@ export function option3d(o: {
   const [ax, ay, az] = o.axes;
   const [fx, fy, fz] = o.axes.map(lg);
   const zFloor = Math.min(...o.rows.map((r) => fz(r.v[2])));
+  const vibrancy = familyVibrancy(o.rows, {
+    groupOf: (r: Row) => r.group || r.key,
+    familyOf: (r: Row) => r.family ?? r.colour,
+    strengthOf: (r: Row) => r.score ?? r.v[1],
+  });
+  const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
   const axis = (a: Axis) => ({
     type: "value", name: a.title, scale: true,
     nameTextStyle: { color: p.muted, fontFamily: p.sans, fontSize: 12 },
@@ -180,8 +205,8 @@ export function option3d(o: {
       textStyle: { color: p.ink, backgroundColor: p.pop, fontFamily: p.data } } },
   });
   const item = (r: Row) => ({
-    id: r.key, name: r.named ? r.short : "", value: [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], hover: r.hover,
-    itemStyle: { color: token(r.colour), opacity: r.dim ? 0.12 : r.best ? 1 : 0.75, borderColor: r.best ? p.ink : "transparent", borderWidth: r.best ? 1 : 0 },
+    id: r.key, name: r.named ? modelLabel(r.short) : "", value: [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], hover: r.hover,
+    itemStyle: { color: modelColour(r), opacity: r.dim ? 0.12 : r.best ? 1 : 0.75, borderColor: r.best ? p.ink : "transparent", borderWidth: r.best ? 1 : 0 },
   });
   const series: any[] = [];
   if (o.surface) {
@@ -200,7 +225,7 @@ export function option3d(o: {
   // Stems: each best trade-off dropped to the floor, which is what places it in depth.
   for (const r of o.rows.filter((row) => row.best && !row.dim)) {
     series.push({ type: "line3D", silent: true, data: [[fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], [fx(r.v[0]), fy(r.v[1]), zFloor]],
-      lineStyle: { color: alpha(token(r.colour), r.key === o.selected ? 1 : 0.45), width: r.key === o.selected ? 3 : 1.5 } });
+      lineStyle: { color: alpha(modelColour(r), r.key === o.selected ? 1 : 0.45), width: r.key === o.selected ? 3 : 1.5 } });
   }
   if (o.probe) {
     const q = o.probe;
@@ -220,7 +245,12 @@ export function option3d(o: {
   });
   const pos = (r: Row) => [fx(r.v[0]) / span[0], fy(r.v[1]) / span[1], fz(r.v[2]) / span[2]];
   const placed: number[][] = [];
-  const toName = o.rows.filter((r) => (r.named || r.fit) && !r.dim).sort((a, b) => Number(!!b.fit) - Number(!!a.fit) || Number(b.mine) - Number(a.mine) || b.v[2] - a.v[2]).filter((r) => {
+  const candidates: Row[] = groupAnnotations(
+    o.rows.filter((r) => (r.named || r.fit) && !r.dim),
+    (r: Row) => r.group || r.key,
+    (a: Row, b: Row) => Number(!!a.fit) - Number(!!b.fit) || Number(!!a.mine) - Number(!!b.mine) || a.v[2] - b.v[2],
+  ).sort((a: Row, b: Row) => Number(!!b.fit) - Number(!!a.fit) || Number(!!b.mine) - Number(!!a.mine) || b.v[2] - a.v[2]);
+  const toName = candidates.filter((r: Row) => {
     if (placed.length >= 8) return false;
     const q = pos(r);
     if (placed.some((c) => Math.hypot(c[0] - q[0], c[1] - q[1], (c[2] - q[2]) * 2.5) < 0.18)) return false;
@@ -228,8 +258,8 @@ export function option3d(o: {
     return true;
   });
   if (o.labels) for (const r of toName) {
-    series.push({ type: "scatter3D", data: [{ ...item(r), name: tidy(r.short) }], symbolSize: r.best ? 12 : 7,
-      label: { show: true, formatter: "{b}", color: p.ink, fontSize: 13, distance: 3 },
+    series.push({ type: "scatter3D", data: [{ ...item(r), name: modelLabel(r.short) }], symbolSize: r.best ? 12 : 7,
+      label: { show: true, formatter: "{b}", color: modelColour(r), fontFamily: p.sans, fontSize: 13, fontWeight: 600, distance: 3 },
       emphasis: { itemStyle: { color: p.ink } } });
   }
   const view = VIEWS3D[o.view] ?? VIEWS3D.iso;
@@ -261,42 +291,84 @@ export { mix };
    a model's cost per task), y the model's score. Each plan's best trade-offs (more tasks and a higher score than any
    alternative on the same plan) are joined into that plan's curve, named at its end; everything else is a faint dot.
    A plan only covers its provider's models, so each curve holds only those. */
-export type PlanSeries = { name: string; colour: string; dash: boolean; points: Array<{ key: string; label: string; short: string; tasks: number; score: number; hover: string; best: boolean }> };
+export type PlanSeries = { name: string; colour: string; dash: boolean; points: Array<{ key: string; label: string; short: string; group: string; family: string; tasks: number; score: number; hover: string; best: boolean }> };
 
-export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boolean; size: Size; perDollar?: boolean }) {
+export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boolean; size: Size; perDollar?: boolean; labelPlan?: string | null }) {
   const p = palette();
   const series: any[] = [];
-  for (const plan of o.plans) {
+  const taskTicks = (value: number) => {
+    const v = Number(value);
+    if (!Number.isFinite(v)) return "";
+    if (Math.abs(v) >= 1000) return Math.round(v).toLocaleString("en-US");
+    if (Math.abs(v) >= 10) return String(Math.round(v));
+    return String(+v.toFixed(1));
+  };
+  const allPoints = o.plans.flatMap((plan) => plan.points);
+  const vibrancy = familyVibrancy(allPoints, {
+    groupOf: (q: any) => q.group,
+    familyOf: (q: any) => q.family,
+    strengthOf: (q: any) => q.score,
+  });
+  const modelColour = (q: any) => vibrantColor(familyColor(q.family || ""), vibrancy.get(q.group) ?? 1);
+  // One annotation per model: on the focused plan when it covers the model, otherwise on the curve
+  // reaching furthest right, and once per contiguous effort range on that curve.
+  const curves = o.plans.map((plan) => ({
+    name: plan.name,
+    points: plan.points.filter((q) => q.best).sort((a, b) => a.tasks - b.tasks),
+  }));
+  const labelsByPlan = new Map<number, Set<string>>();
+  if (o.labels) {
+    const chosen = curveLabels(curves, {
+      groupOf: (q: any) => q.group,
+      xOf: (q: any) => q.tasks,
+      preferCurve: o.labelPlan ?? null,
+    });
+    for (const { curveIndex, point } of chosen.values()) {
+      if (!labelsByPlan.has(curveIndex)) labelsByPlan.set(curveIndex, new Set());
+      labelsByPlan.get(curveIndex)!.add(point.key);
+    }
+  }
+  o.plans.forEach((plan, planIndex) => {
     const colour = token(plan.colour);
     const best = plan.points.filter((q) => q.best).sort((a, b) => a.tasks - b.tasks);
+    const labelled = labelsByPlan.get(planIndex);
+    // Non-best models stay as a faint backdrop for hover; the plan's trade-off curve is the readable line.
     series.push({
-      type: "scatter", name: plan.name, z: 2, symbolSize: 7, silent: false,
-      data: plan.points.filter((q) => !q.best).map((q) => ({ name: q.key, value: [q.tasks, q.score], hover: q.hover })),
-      itemStyle: { color: alpha(colour, 0.35), borderWidth: 0 },
+      type: "scatter", name: plan.name, z: 2, symbolSize: 5, silent: false,
+      data: plan.points.filter((q) => !q.best).map((q) => ({ name: q.key, value: [q.tasks, q.score], hover: q.hover,
+        itemStyle: { color: alpha(modelColour(q), 0.2), borderWidth: 0 } })),
+      itemStyle: { color: alpha(colour, 0.2), borderWidth: 0 },
+      emphasis: { focus: "series", itemStyle: { opacity: 0.75 } },
+      blur: { itemStyle: { opacity: 0.08 } },
     });
     series.push({
-      type: "line", name: plan.name, z: 3, symbol: "circle", symbolSize: 9, smooth: false,
+      type: "line", name: plan.name, z: 3, symbol: "circle", symbolSize: 8, smooth: false,
       data: best.map((q) => ({ name: q.key, value: [q.tasks, q.score], hover: q.hover,
-        label: { show: o.labels, formatter: tidy(q.short), position: "top", color: p.ink, fontFamily: p.sans, fontSize: 11, distance: 6 } })),
-      lineStyle: { color: colour, width: 2.2, type: plan.dash ? "dashed" : "solid" },
-      itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.5 },
+        itemStyle: { color: modelColour(q), borderColor: p.card, borderWidth: 1.6 },
+        label: labelled?.has(q.key)
+          ? { show: true, formatter: modelLabel(q.short || q.label), position: "top", ...labelStyle(modelColour(q), { fontSize: 11, distance: 6 }) }
+          : { show: false } })),
+      lineStyle: { color: colour, width: 3, type: plan.dash ? "dashed" : "solid" },
+      itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
       labelLayout: { hideOverlap: true },
-      endLabel: { show: true, formatter: plan.name, color: colour, fontFamily: p.sans, fontSize: 13, fontWeight: 600, distance: 10 },
-      emphasis: { focus: "series" },
+      endLabel: { show: true, formatter: plan.name, ...labelStyle(colour, { fontSize: 13, fontWeight: 700, distance: 12 }) },
+      emphasis: { focus: "series", lineStyle: { width: 4 } },
+      blur: { lineStyle: { opacity: 0.18 }, itemStyle: { opacity: 0.2 }, label: { opacity: 0.22 }, endLabel: { opacity: 0.25 } },
     });
-  }
+  });
   const axis = (a: Axis, name: string, log: boolean) => ({
-    type: log ? "log" : "value", name, nameLocation: "middle", nameGap: name.startsWith("Tasks") ? 32 : 46, scale: !log,
+    type: log ? "log" : "value", name, nameLocation: "middle", nameGap: name.startsWith("Tasks") || name.startsWith("Typical") ? 36 : 48, scale: !log,
     nameTextStyle: { color: p.muted, fontFamily: p.sans, fontSize: 12 },
-    axisLabel: { color: p.muted, fontFamily: p.data, fontSize: 11, formatter: fmtFor(a), hideOverlap: true },
+    axisLabel: { color: p.muted, fontFamily: p.data, fontSize: 11, hideOverlap: true,
+      formatter: log && (name.startsWith("Tasks") || name.startsWith("Typical")) ? taskTicks : fmtFor(a) },
     axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: p.grid } },
   });
   return {
     backgroundColor: "transparent", textStyle: { fontFamily: p.sans }, animationDuration: 250,
-    grid: { left: 64, right: 130, top: 20, bottom: 52 },
+    grid: { left: 68, right: 152, top: 18, bottom: 58 },
     tooltip: tooltip(p),
     xAxis: axis({ title: o.perDollar ? "Tasks / week / $" : "Tasks / week", log: true, unit: o.perDollar ? undefined : "integer", higherBetter: true },
-      o.perDollar ? "Tasks per week per dollar of subscription · log" : "Tasks per weekly limit · log", true),
+      o.perDollar ? "Tasks per week per $ of plan price · log" : "Typical tasks per week · log", true),
     yAxis: axis(o.score, o.score.title, false),
     dataZoom: [{ type: "inside", xAxisIndex: 0, filterMode: "none" }, { type: "inside", yAxisIndex: 0, filterMode: "none" }],
     series,

@@ -380,31 +380,38 @@ a.sb-inset { display: block; color: inherit; text-decoration: none; transition: 
 @media (hover: none) { .sb-measure-name { cursor: pointer; } }
 .sb-measures-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-xs); }
 
-/* Subscriptions (home): plans in one column, a view composed from Models in the other */
-.sb-figure-point { min-width: 0; margin: calc(-1 * var(--space-sm)); padding: var(--space-sm); border-radius: var(--radius-control); outline: none; cursor: default; }
-.sb-figure-point[data-focus], .sb-figure-point:focus-visible { background: var(--border); }
-.sb-home { display: grid; grid-template-columns: minmax(0, 24rem) minmax(0, 1fr); gap: var(--space-lg); align-items: start; margin-top: var(--space-lg); }
-.sb-home-plans { display: grid; gap: var(--space-lg); min-width: 0; }
-.sb-home-view { position: sticky; top: var(--space-lg); display: flex; flex-direction: column; min-width: 0; height: min(calc(100dvh - 2 * var(--space-lg)), 46rem); }
-.sb-home-view .sb-canvas-title { margin: var(--space-sm) 0; }
-.sb-home-view .sb-canvas-title p { max-width: 72ch; }
-.sb-home-view .sb-canvas-chart { flex: 1; min-height: 18rem; }
-.sb-home-view .sb-questions { flex-wrap: wrap; overflow: visible; }
-.sb-home-view a.sb-chip { display: inline-flex; align-items: center; gap: var(--space-xs); text-decoration: none; }
-.sb-home-view a.sb-chip svg { width: 14px; height: 14px; }
-.sb-plan-table { width: 100%; border-collapse: collapse; font: var(--type-row); }
-.sb-plan-table th, .sb-plan-table td { padding: var(--space-sm) var(--space-xs); text-align: left; vertical-align: top; border-top: var(--hairline) solid var(--border); }
-.sb-plan-table thead th { border-top: 0; padding-top: 0; color: var(--muted-foreground); font: var(--type-label); letter-spacing: var(--label-tracking); text-transform: var(--label-case); }
-.sb-plan-table .num { text-align: right; }
-.sb-plan-table tbody th { font-weight: var(--weight-lift); }
-.sb-plan-table b { display: block; font: var(--weight-strong) var(--type-row-size, 0.95rem)/1.3 var(--font-sans); font-variant-numeric: tabular-nums; }
-.sb-plan-table small { display: block; white-space: nowrap; color: var(--muted-foreground); font: var(--type-data); }
-.sb-plan-table .sb-live-note { color: var(--foreground); opacity: .8; }
-.sb-plan-table tbody tr { outline: none; }
-.sb-plan-table tbody tr[data-focus] > * { background: var(--border); }
-.sb-plan-name { display: inline-flex; align-items: center; gap: var(--space-sm); }
-.sb-plan-table .muted { color: var(--muted-foreground); }
-@media (max-width: 1100px) {
-  .sb-home { grid-template-columns: minmax(0, 1fr); }
-  .sb-home-view { position: static; order: -1; height: 34rem; }
+/* Subscriptions (home): plan summary strip, a full-width chart, then details below the fold. */
+.sb-plan-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: var(--space-md); }
+.sb-plan-summary { min-width: 0; padding: var(--space-lg) var(--space-xl); border-radius: var(--radius-surface); background: var(--card); outline: none; cursor: default; }
+.sb-plan-summary[data-focus], .sb-plan-summary:focus-visible { background: color-mix(in oklch, var(--card), white 4%); }
+.sb-plan-summary-top { display: flex; align-items: center; justify-content: space-between; gap: var(--space-sm); }
+.sb-plan-summary-name { display: inline-flex; min-width: 0; align-items: center; gap: var(--space-sm); color: var(--muted-foreground); font: var(--type-label); letter-spacing: var(--label-tracking); text-transform: var(--label-case); }
+.sb-plan-summary-price { flex: none; color: var(--muted-foreground); font: var(--type-data); }
+.sb-plan-summary-value { margin-top: var(--space-md); font: var(--type-figure); letter-spacing: var(--tracking-tight); font-variant-numeric: tabular-nums; }
+.sb-plan-summary-value small { margin-left: var(--space-xs); color: var(--muted-foreground); font: var(--type-row); letter-spacing: 0; }
+.sb-plan-summary-meta { margin-top: var(--space-xs); color: var(--muted-foreground); font: var(--type-data); }
+.sb-plan-summary-meta b { color: var(--foreground); font-weight: var(--weight-lift); }
+.sb-plan-summary-limits { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-xs) var(--space-md); margin-top: var(--space-md); padding-top: var(--space-sm); border-top: var(--hairline) solid var(--border); color: var(--muted-foreground); font: var(--type-data); }
+.sb-plan-summary-limits b { color: var(--foreground); font-weight: var(--weight-lift); }
+.sb-plan-summary-live { color: var(--muted-foreground); }
+.sb-plan-summary-scoped { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--space-md); margin-top: var(--space-xs); color: var(--muted-foreground); font: var(--type-caption); }
+.sb-plan-summary-scoped span { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.sb-plan-summary-scoped b { color: var(--foreground); font-weight: var(--weight-lift); }
+.sb-plan-strip-empty { padding: var(--space-xl); border-radius: var(--radius-surface); background: var(--card); color: var(--muted-foreground); font: var(--type-row); }
+
+.sb-plan-view { display: flex; flex-direction: column; min-width: 0; margin-top: var(--space-lg); }
+.sb-plan-view .sb-questions { flex-wrap: wrap; overflow: visible; }
+.sb-plan-view .sb-canvas-title { margin: var(--space-2xs) 0 var(--space-sm); }
+.sb-plan-view .sb-canvas-title h2 { font: var(--type-title); }
+.sb-plan-view .sb-chip[aria-pressed="true"] { background: var(--border); color: var(--foreground); }
+.sb-plan-view a.sb-chip { display: inline-flex; align-items: center; gap: var(--space-xs); text-decoration: none; }
+.sb-plan-view a.sb-chip svg { width: 14px; height: 14px; }
+.sb-plan-view .sb-plan-chart { flex: none; height: clamp(28rem, calc(100dvh - 17rem), 64rem); min-height: 28rem; }
+.sb-mix-span { display: inline-flex; align-items: center; gap: var(--space-xs); }
+.sb-mix-chart { position: relative; height: clamp(16rem, 32vh, 24rem); }
+.sb-mix-chart > .sb-chart, .sb-mix-chart > .sb-chart-empty { position: absolute; inset: 0; min-height: 0; height: 100% !important; }
+@media (max-width: 760px) {
+  .sb-plan-summary { padding: var(--space-md) var(--space-lg); }
+  .sb-plan-view .sb-plan-chart { height: 68dvh; min-height: 24rem; }
+  .sb-mix-chart { height: 60dvh; }
 }

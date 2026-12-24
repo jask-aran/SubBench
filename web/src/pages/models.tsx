@@ -46,6 +46,8 @@ function Models() {
   // Plans per week (what a limit gets done) or per dollar (what the money gets done, comparable across plan sizes).
   const [basis, setBasis] = createSignal<"week" | "dollar" | "price">(params.get("basis") === "dollar" ? "dollar" : params.get("basis") === "price" ? "price" : "week");
   const perDollar = () => basis() === "dollar";
+  // Models can be priced at public API cost or at the effective cost of the best covering plan.
+  const [priceBasis, setPriceBasis] = createSignal<"api" | "plan">(params.get("price") === "plan" ? "plan" : "api");
 
   const [mode, setMode] = createSignal<Mode>(params.get("mode") === "agent" ? "agent" : "model");
   const [lens, setLens] = createSignal(params.get("lens") || "aa-intelligence");
@@ -111,7 +113,7 @@ function Models() {
     if (zAxis() && !valid.has(zAxis())) setZ(NONE);
   });
   createEffect(() => {
-    const q = new URLSearchParams({ ...(mode() === "agent" ? { mode: "agent" } : {}), ...(view() === "plans" ? { view: "plans", ...(basis() !== "week" ? { basis: basis() } : {}) } : {}), lens: lens(), x: xAxis(), y: yAxis(), ...(zAxis() ? { z: zAxis() } : {}), ...(zAxis() && !orbit() ? { orbit: "0" } : {}), ...(zAxis() && orbit() && surface() ? { surface: "1" } : {}) });
+    const q = new URLSearchParams({ ...(mode() === "agent" ? { mode: "agent" } : {}), ...(view() === "plans" ? { view: "plans", ...(basis() !== "week" ? { basis: basis() } : {}) } : {}), ...(priceBasis() === "plan" ? { price: "plan" } : {}), lens: lens(), x: xAxis(), y: yAxis(), ...(zAxis() ? { z: zAxis() } : {}), ...(zAxis() && !orbit() ? { orbit: "0" } : {}), ...(zAxis() && orbit() && surface() ? { surface: "1" } : {}) });
     history.replaceState(null, "", `${location.pathname}?${q}`);
   });
 
@@ -124,18 +126,36 @@ function Models() {
     return out;
   });
   const isPlanAxis = (a: string) => a.startsWith("sub:");
-  const title = (a: string) => isPlanAxis(a) ? `Tasks / week · ${a.slice(4)}` : a === "score" ? meta()?.label ?? "Score" : axisKind(a) === "resource" ? RESOURCES[a.slice(4)]?.label ?? a : meta(a.slice(5))?.label ?? a;
+  const title = (a: string) => isPlanAxis(a) ? `Tasks / week · ${a.slice(4)}` : a === "score" ? meta()?.label ?? "Score"
+    : axisKind(a) === "resource" ? `${RESOURCES[a.slice(4)]?.label ?? a}${a === "res:cost" && priceBasis() === "plan" ? " · your plans" : ""}`
+    : meta(a.slice(5))?.label ?? a;
   const unit = (a: string) => isPlanAxis(a) ? "integer" : axisKind(a) === "resource" ? RESOURCES[a.slice(4)]?.unit : undefined;
   const isPercent = (a: string) => (a === "score" ? meta() : axisKind(a) === "lens" ? meta(a.slice(5)) : null)?.format === "percent";
   const fmtAxis = (a: string, v: number) => isPlanAxis(a) ? integer(v) : axisKind(a) === "resource" ? (RESOURCE_FORMAT[unit(a)] ?? String)(v)
     : fmtScore(v, (a === "score" ? meta() : meta(a.slice(5)))?.format);
   const logAxis = (a: string) => log() && (axisIsLog(a) || isPlanAxis(a));
+  // The best measured value-per-price multiple among the plans covering a model.
+  const planMultiple = (entity: any) => {
+    let best = 0;
+    for (const plan of plans()) if (plan.multiple && plan.multiple > best && covers(plan, entity)) best = plan.multiple;
+    return best || null;
+  };
+  const adjustedCost = (p: any) => {
+    const cost = p.observation.resources?.cost;
+    if (!(Number.isFinite(cost) && cost > 0)) return null;
+    if (priceBasis() !== "plan") return cost;
+    const multiple = planMultiple(p.entity);
+    return multiple ? cost / multiple : null;
+  };
   // A plan axis: the weekly value of the plan covering the model's provider, over the benchmark's cost per task.
   const valueOn = (a: string, p: any) => {
-    if (!isPlanAxis(a)) return axisValue(a, p, lookups());
-    // A plan counts only the models it covers; a model from another provider has no value on its axis.
-    const plan = planNamed(a), cost = p.observation.resources?.cost;
-    return plan && covers(plan, p.entity) && cost > 0 ? plan.value / cost : null;
+    if (isPlanAxis(a)) {
+      // A plan counts only the models it covers; a model from another provider has no value on its axis.
+      const plan = planNamed(a), cost = p.observation.resources?.cost;
+      return plan && covers(plan, p.entity) && cost > 0 ? plan.value / cost : null;
+    }
+    if (a === "res:cost") return adjustedCost(p);
+    return axisValue(a, p, lookups());
   };
 
   // ---- the points, with a value on every chosen axis
@@ -152,6 +172,8 @@ function Models() {
     const o = row.p.observation;
     const rows: Array<[string, string]> = axes().map((a, k) => [title(a), fmtAxis(a, row.v[k])]);
     if (!axes().includes("res:cost") && Number.isFinite(o.resources?.cost)) rows.push(["Cost / task", price(o.resources.cost)]);
+    const multiple = planMultiple(row.p.entity);
+    if (priceBasis() === "plan" && multiple && !axes().includes("res:cost")) rows.push(["Your plan cost / task", price(o.resources.cost / multiple)]);
     for (const plan of plansFor(row.p.entity)) {
       const per = tasksPerEntitlement(plan.value, o.resources?.cost);
       if (per && !axes().includes(`sub:${plan.name}`)) rows.push([`Tasks / week · ${plan.name}`, integer(per)]);
@@ -205,6 +227,7 @@ function Models() {
     const named = new Set([...items()].filter((r: any) => best().has(key(r.p))).sort((a: any, b: any) => b.v[sk] - a.v[sk]).slice(0, 14).map((r: any) => key(r.p)));
     return items().map((row: any) => ({
       key: key(row.p), label: label(row.p), short: row.p.entity.label, colour: familyColor(row.p.entity.family),
+      family: row.p.entity.family ?? "", score: Number(row.p.observation.score),
       group: baseKey(row.p.entity, row.p.observation), hover: hover(row), v: row.v, best: best().has(key(row.p)),
       mine: !!me()?.mine.has(row.p.entity.id), pinned: pinned().has(row.p.entity.id),
       dim: (bestOnly() && !best().has(key(row.p))) || (limited() && !within(row.p)),
@@ -357,13 +380,14 @@ function Models() {
 
   // ---- your limits: what you will pay, wait and accept, on any chart
   const LIMITS = createMemo(() => [
-    ...(own().includes("cost") ? [{ key: "res:cost", label: "Cost per task", floor: false }] : []),
+    ...(own().includes("cost") ? [{ key: "res:cost", label: priceBasis() === "plan" ? "Your plan cost / task" : "Cost per task", floor: false }] : []),
     ...(own().includes("time") ? [{ key: "res:time", label: "Time per task", floor: false }] : []),
     { key: "score", label: meta()?.short_label || meta()?.label || "Score", floor: true },
   ]);
   // Declarations, not arrow constants: the 3D budget box above reads them before this point in the body.
   function limitRange(key: string): [number, number] {
-    const vs = base().map((p: any) => axisValue(key, p)).filter((v: any) => Number.isFinite(v) && (key === "score" || v > 0)) as number[];
+    const vs = base().map((p: any) => key === "res:cost" ? adjustedCost(p) : axisValue(key, p))
+      .filter((v: any) => Number.isFinite(v) && (key === "score" || v > 0)) as number[];
     return vs.length ? [Math.min(...vs), Math.max(...vs)] : [0, 1];
   }
   function limitLog(key: string) { return key !== "score"; }
@@ -378,7 +402,7 @@ function Models() {
   const within = (p: any) => LIMITS().every((l) => {
     const cap = limitValue(l.key);
     if (cap === null) return true;
-    const v = axisValue(l.key, p);
+    const v = l.key === "res:cost" ? adjustedCost(p) : axisValue(l.key, p);
     return Number.isFinite(v) && (l.floor ? v >= cap : v <= cap * (1 + 1e-9));
   });
   const fit = createMemo(() => {
@@ -525,6 +549,10 @@ function Models() {
                   options={[{ value: "flat", label: "colour" }, { value: "orbit", label: "depth" }]} />
                 <button type="button" class="sb-icon-button" aria-label="Remove the third measure" title="Remove the third measure" onClick={() => setZ(NONE)}><XIcon /></button>
               </Show></> })}
+          </Show>
+          <Show when={view() === "chart" && plans().length && own().includes("cost")}>
+            <Segmented label="Cost basis" size="sm" value={priceBasis()} onChange={(v) => { setPriceBasis(v); setLimitAt({}); }}
+              options={[{ value: "api", label: "API cost" }, { value: "plan", label: "Your plans" }]} />
           </Show>
           <span class="grow" />
           <div class="sb-find"><Input type="search" placeholder="Find a model" aria-label="Find a model" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} /></div>

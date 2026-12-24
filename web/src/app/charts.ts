@@ -1,5 +1,8 @@
 import { alpha, token, SEQUENTIAL } from "./tokens";
+import { plotlyLabelStyle } from "./annotations";
 import { theme } from "./plot";
+// @ts-ignore
+import { modelLabel, groupAnnotations } from "../lib/labels.js";
 // @ts-ignore
 import { price, duration, integer, score as fmtScore } from "../lib/format.js";
 
@@ -133,9 +136,9 @@ function gutterLabels(points: ScatterPoint[], o: { xLog: boolean; x0: number; x1
   }
   const px = (p: ScatterPoint) => ((o.xLog ? Math.log10(p.x) : p.x) - o.x0) / (o.x1 - o.x0);
   const annotations = chosen.map((p, i) => ({
-    xref: "paper", yref: "y", x: 1.015, y: placed[i], xanchor: "left", yanchor: "middle", showarrow: false,
-    text: (p.short || p.label).replace(/\s*\((max|xhigh|high|medium|low|with fallback)\)$/i, ""),
-    font: { family: o.t.sans, size: 13, color: o.plain ? o.t.ink : token(p.colour) },
+    xref: "paper", yref: "y", x: 1.015, y: placed[i], xanchor: "left", yanchor: "middle", showarrow: false, cliponaxis: false,
+    text: modelLabel(p.short || p.label),
+    ...plotlyLabelStyle(o.plain ? o.t.ink : token(p.colour), 13),
   }));
   const shapes = chosen.map((p, i) => ({
     type: "path", xref: "paper", yref: "y", layer: "below",
@@ -146,27 +149,29 @@ function gutterLabels(points: ScatterPoint[], o: { xLog: boolean; x0: number; x1
 }
 
 function labelAnnotations(points: ScatterPoint[], t: ReturnType<typeof theme>, xLog: boolean) {
-  // Direct labels are selective: the person's own models first, then the frontier from the top, and a label that
-  // would land on one already placed is dropped (its point keeps its hover and its row in the side list). Overlap is
-  // judged in axis-normalised units, since pixel positions are Plotly's to decide.
+  // One annotation per model group, placed at its most relevant point and dropped when another label
+  // would cover it (the point keeps its hover and its row in the side list). Overlap is judged in
+  // axis-normalised units, since pixel positions are Plotly's to decide.
+  const picks: ScatterPoint[] = groupAnnotations(points, (p: ScatterPoint) => p.group || p.id,
+    (a: ScatterPoint, b: ScatterPoint) => Number(!!b.pinned) - Number(!!a.pinned) || Number(!!b.mine) - Number(!!a.mine) || b.y - a.y);
   const xv = (p: ScatterPoint) => (xLog ? Math.log10(p.x) : p.x);
-  const xs = points.map(xv), ys = points.map((p) => p.y);
+  const xs = picks.map(xv), ys = picks.map((p) => p.y);
   const xSpan = Math.max(1e-9, Math.max(...xs) - Math.min(...xs)), ySpan = Math.max(1e-9, Math.max(...ys) - Math.min(...ys));
   const placed: Array<[number, number, number]> = [];
   const chosen: ScatterPoint[] = [];
-  const order = [...points].sort((a, b) => Number(!!b.mine) - Number(!!a.mine) || Number(!!b.pinned) - Number(!!a.pinned) || b.y - a.y);
+  const order = [...picks].sort((a: ScatterPoint, b: ScatterPoint) => Number(!!b.mine) - Number(!!a.mine) || Number(!!b.pinned) - Number(!!a.pinned) || b.y - a.y);
   for (const p of order) {
     if (chosen.length >= 10) break;
     const nx = (xv(p) - Math.min(...xs)) / xSpan, ny = (p.y - Math.min(...ys)) / ySpan;
-    const width = ((p.short || p.label).length * 0.0085);
+    const width = (modelLabel(p.short || p.label).length * 0.0085);
     if (placed.some(([x, y, w]) => Math.abs(ny - y) < 0.055 && nx < x + w + 0.02 && nx + width + 0.02 > x)) continue;
     placed.push([nx, ny, width]);
     chosen.push(p);
   }
   return chosen.map((p) => ({
-    x: xLog ? Math.log10(p.x) : p.x, y: p.y, xref: "x", yref: "y", text: p.short || p.label, showarrow: false,
-    xanchor: "left", xshift: 9, yshift: 0, font: { family: t.sans, size: 11, color: p.mine ? t.ink : t.muted },
-    bgcolor: "rgba(0,0,0,0)",
+    x: xLog ? Math.log10(p.x) : p.x, y: p.y, xref: "x", yref: "y", text: modelLabel(p.short || p.label), showarrow: false,
+    xanchor: "left", xshift: 9, yshift: 0,
+    ...plotlyLabelStyle(p.mine ? t.ink : token(p.colour), 11),
   }));
 }
 
@@ -187,10 +192,23 @@ export function valueLines(series: Array<{ name: string; colour: string; dash?: 
         line: { color: alpha(colour, 0.7), width: 2, dash: "dot" }, marker: { color: [colour, surface], size: [0, 9], line: { color: colour, width: 2 } } });
     }
   }
+  const annotations: any[] = [];
+  for (const s of series) {
+    const last = s.open ? { x: s.open.x, y: s.open.y } : s.points.at(-1);
+    if (!last) continue;
+    const colour = token(s.colour);
+    annotations.push({
+      x: new Date(last.x), y: last.y, xref: "x", yref: "y", text: s.name, showarrow: false,
+      xanchor: "left", xshift: 10, yanchor: "middle", cliponaxis: false,
+      ...plotlyLabelStyle(colour, 11),
+    });
+  }
   const layout = {
     ...t.layout, height: opts.height ?? 300, hovermode: "closest",
+    margin: { ...t.layout.margin, r: Math.max(t.layout.margin.r, 124) },
     xaxis: { ...t.axis, type: "date", tickformat: "%b %-d" },
     yaxis: { ...t.axis, tickprefix: "$", rangemode: "tozero", separatethousands: true },
+    annotations,
   };
   return { traces, layout };
 }

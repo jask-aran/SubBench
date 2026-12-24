@@ -1,0 +1,64 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { modelLabel, contiguousRuns, curveAnnotations, groupAnnotations, curveLabels, familyVibrancy }
+  from "../web/src/lib/labels.js";
+
+test("a model label drops its reasoning tier so variants share one name", () => {
+  assert.equal(modelLabel("Claude Opus 5.6 (max)"), "Claude Opus 5.6");
+  assert.equal(modelLabel("Claude Opus 5.6 (max with fallback)"), "Claude Opus 5.6");
+  assert.equal(modelLabel("Claude Fable 5.2"), "Claude Fable 5.2");
+});
+
+test("a model's contiguous effort range gets one annotation", () => {
+  const points = [
+    { key: "opus-high", group: "opus", x: 1 },
+    { key: "opus-low", group: "opus", x: 2 },
+    { key: "opus-max", group: "opus", x: 3 },
+    { key: "sonnet-high", group: "sonnet", x: 4 },
+    { key: "opus-other", group: "opus", x: 5 },
+  ];
+  assert.deepEqual(contiguousRuns(points, (p) => p.group).map((r) => [r.group, r.items.length]), [["opus", 3], ["sonnet", 1], ["opus", 1]]);
+  const notes = curveAnnotations(points, (p) => p.group);
+  assert.deepEqual(notes.map((n) => n.point.key), ["opus-low", "sonnet-high", "opus-other"]);
+});
+
+test("an unordered group keeps its preferred point once", () => {
+  const rows = [
+    { key: "a-low", group: "a", score: 10, mine: false },
+    { key: "a-high", group: "a", score: 20, mine: false },
+    { key: "a-mine", group: "a", score: 5, mine: true },
+    { key: "b", group: "b", score: 30, mine: false },
+  ];
+  const chosen = groupAnnotations(rows, (r) => r.group, (a, b) => Number(a.mine) - Number(b.mine) || a.score - b.score);
+  assert.deepEqual(chosen.map((r) => r.key).sort(), ["a-mine", "b"]);
+});
+
+test("one label per model across plan curves follows the focused curve or the rightmost one", () => {
+  const curves = [
+    { name: "Pro", points: [{ key: "pro-opus", group: "opus", x: 100 }, { key: "pro-sonnet", group: "sonnet", x: 80 }] },
+    { name: "Max", points: [{ key: "max-opus", group: "opus", x: 500 }, { key: "max-sonnet", group: "sonnet", x: 300 }] },
+  ];
+  let picked = curveLabels(curves, { groupOf: (p) => p.group, xOf: (p) => p.x });
+  assert.equal(picked.get("opus").curveIndex, 1);
+  assert.equal(picked.get("opus").point.key, "max-opus");
+  assert.equal(picked.get("sonnet").point.key, "max-sonnet");
+  picked = curveLabels(curves, { groupOf: (p) => p.group, xOf: (p) => p.x, preferCurve: "Pro" });
+  assert.equal(picked.get("opus").curveIndex, 0);
+  assert.equal(picked.get("opus").point.key, "pro-opus");
+});
+
+test("vibrancy runs down a family while families do not affect each other", () => {
+  const rows = [
+    { group: "opus", family: "Anthropic", score: 64 },
+    { group: "sonnet", family: "Anthropic", score: 58 },
+    { group: "haiku", family: "Anthropic", score: 50 },
+    { group: "mini", family: "OpenAI", score: 40 },
+    { group: "gpt", family: "OpenAI", score: 60 },
+  ];
+  const vib = familyVibrancy(rows, { groupOf: (r) => r.group, familyOf: (r) => r.family, strengthOf: (r) => r.score });
+  assert.equal(vib.get("opus"), 1);
+  assert.ok(vib.get("sonnet") < vib.get("opus") && vib.get("haiku") < vib.get("sonnet"));
+  assert.equal(vib.get("gpt"), 1);
+  assert.ok(vib.get("mini") < vib.get("gpt"));
+});

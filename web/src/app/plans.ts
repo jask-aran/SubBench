@@ -6,7 +6,7 @@ import { planPrice, planWeeklyValue, valueMultiple } from "../lib/plans.js";
 // @ts-ignore
 import { price, integer, score as fmtScore } from "../lib/format.js";
 // @ts-ignore
-import { paretoN } from "../lib/frontier.js";
+import { paretoN, baseKey } from "../lib/frontier.js";
 
 /*
  * The measured plans, as the Models page and the Subscriptions page both draw them. A plan covers its provider's
@@ -68,7 +68,7 @@ export function planSeries(plans: Plan[], points: any[], o: { perDollar: boolean
         const week = plan.value / p.observation.resources.cost;
         const wp = weekPrice(plan);
         const dollar = wp ? week / wp : null;
-        return { key: pointKey(p), label: pointLabel(p), short: p.entity.label, tasks: o.perDollar ? dollar ?? 0 : week, score: p.observation.score,
+        return { key: pointKey(p), label: pointLabel(p), short: p.entity.label, group: baseKey(p.entity, p.observation), family: p.entity.family ?? "", tasks: o.perDollar ? dollar ?? 0 : week, score: p.observation.score,
           hover: hoverHTML(pointLabel(p), [["Plan", plan.name + (plan.monthly ? ` · $${plan.monthly}/mo` : "")], ["Tasks / week", integer(week)],
             ...(dollar ? [["Tasks / week / $", dollar < 10 ? dollar.toFixed(1) : integer(dollar)] as [string, string]] : []),
             [o.metric?.label ?? "Score", fmtScore(p.observation.score, o.metric?.format)], ["Cost / task", price(p.observation.resources.cost)]]), best: false };
