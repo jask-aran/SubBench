@@ -1,6 +1,7 @@
 import { createSignal } from "solid-js";
+import { mix, token } from "./tokens";
 // @ts-ignore -- plain JS modules shared with the Node tests
-import { indexBundle, matchModel, familySlot } from "../lib/frontier.js";
+import { indexBundle, matchModel, familyColor } from "../lib/frontier.js";
 // @ts-ignore
 import { planPrice } from "../lib/plans.js";
 // @ts-ignore
@@ -91,25 +92,32 @@ export function personal(index: Index, reports: Reports | null): Personal {
 const PROVIDER_FAMILY: Record<string, string> = { codex: "OpenAI", claude: "Anthropic" };
 export const PROVIDER_NAME: Record<string, string> = { codex: "OpenAI", claude: "Anthropic" };
 
-/** Products take their provider's colour, so every Anthropic plan reads as Anthropic and every OpenAI plan as
- *  OpenAI. Plans of one provider are told apart by line style: the first solid, the next dashed, then dotted. */
-// Each plan its own colour, the same on every page, so two plans of one provider can be told apart. A provider's
-// cheapest full plan keeps the provider's colour; its other plans, and scoped limits such as "Claude Max 5X · Fable",
-// take chart slots no provider uses.
-const PLAN_COLOURS = ["var(--series-5)", "var(--series-7)", "var(--series-4)", "var(--series-8)", "var(--series-1)"];
+/** Plans of one provider share their provider's hue in shades ordered by price: a cheaper
+ *  plan is a lighter tint and the top plan is the full colour. Scoped limits are darker
+ *  shades of their parent plan, so Claude plans all read as orange and OpenAI as green. */
 export function productColors(names: Array<{ name: string; provider: string | null }>) {
   const out = new Map<string, string>();
-  const monthly = (name: string) => planPrice(name)?.monthly ?? Infinity;
-  const ordered = [...names].sort((a, b) => (a.provider ?? "").localeCompare(b.provider ?? "")
-    || Number(a.name.includes(" · ")) - Number(b.name.includes(" · ")) || monthly(a.name) - monthly(b.name) || a.name.localeCompare(b.name));
-  const main = new Set<string>();
-  let spare = 0;
-  for (const { name, provider } of ordered) {
-    const slot = familySlot(PROVIDER_FAMILY[provider ?? ""] ?? provider ?? "");
-    if (!main.has(provider ?? "") && !name.includes(" · ")) {
-      main.add(provider ?? "");
-      out.set(name, slot ? `var(--series-${slot})` : "var(--series-other)");
-    } else out.set(name, PLAN_COLOURS[spare++ % PLAN_COLOURS.length]);
+  const groups = new Map<string, Array<{ name: string }>>();
+  for (const item of names) {
+    const provider = item.provider ?? "";
+    if (!groups.has(provider)) groups.set(provider, []);
+    groups.get(provider)!.push({ name: item.name });
+  }
+  for (const [provider, list] of groups) {
+    const base = token(familyColor(PROVIDER_FAMILY[provider] ?? provider));
+    const priced = list
+      .filter((item) => !item.name.includes(" · ") && planPrice(item.name))
+      .sort((a, b) => planPrice(a.name)!.monthly - planPrice(b.name)!.monthly || a.name.localeCompare(b.name));
+    for (let i = 0; i < priced.length; i++) {
+      const t = priced.length <= 1 ? 1 : i / (priced.length - 1);
+      out.set(priced[i].name, mix(base, token("--foreground"), 0.38 * (1 - t)));
+    }
+    for (const item of list) {
+      if (out.has(item.name)) continue;
+      const parent = item.name.split(" · ")[0];
+      const parentColour = out.get(parent) ?? base;
+      out.set(item.name, item.name.includes(" · ") ? mix(parentColour, token("--background"), 0.26) : base);
+    }
   }
   return out;
 }

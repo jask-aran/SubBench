@@ -3,7 +3,7 @@ import { vibrantColor, labelStyle } from "./annotations";
 // @ts-ignore
 import { price, duration, integer } from "../lib/format.js";
 // @ts-ignore
-import { modelLabel, groupAnnotations, curveLabels, familyVibrancy } from "../lib/labels.js";
+import { modelLabel, groupAnnotations, curveLabels, familyVibrancy, familyShapes } from "../lib/labels.js";
 // @ts-ignore
 import { familyColor } from "../lib/frontier.js";
 import type { Size } from "./echart";
@@ -77,6 +77,12 @@ export function option2d(o: {
   });
   const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
   const labelColour = (r: Row) => vibrantColor(r.colour, Math.max(0.62, vibrancy.get(r.group || r.key) ?? 1));
+  const shapes = familyShapes(o.rows, {
+    groupOf: (r: Row) => r.group || r.key,
+    familyOf: (r: Row) => r.family ?? r.colour,
+    strengthOf: (r: Row) => r.score ?? 0,
+  });
+  const shapeOf = (r: Row) => shapes.get(r.group || r.key) ?? "circle";
   const namedRows: Row[] = o.labels ? groupAnnotations(
     o.rows.filter((r) => (r.named || r.fit) && !r.dim),
     (r: Row) => r.group || r.key,
@@ -114,7 +120,7 @@ export function option2d(o: {
     const colour = modelColour(r);
     return {
       name: r.key, value: o.colourAxis ? [r.v[0], r.v[1], r.v[2]] : [r.v[0], r.v[1]], hover: r.hover,
-      symbolSize: r.best ? 11 : 8,
+      symbol: shapeOf(r), symbolSize: r.best ? 11 : 8,
       itemStyle: {
         ...(o.colourAxis ? {} : { color: colour }), opacity: r.dim ? 0.15 : 1,
         borderColor: r.best && !r.dim ? p.ink : p.card, borderWidth: r.best && !r.dim ? 1.6 : 1,
@@ -197,6 +203,12 @@ export function option3d(o: {
   });
   const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
   const labelColour = (r: Row) => vibrantColor(r.colour, Math.max(0.62, vibrancy.get(r.group || r.key) ?? 1));
+  const shapes = familyShapes(o.rows, {
+    groupOf: (r: Row) => r.group || r.key,
+    familyOf: (r: Row) => r.family ?? r.colour,
+    strengthOf: (r: Row) => r.score ?? r.v[1],
+  });
+  const shapeOf = (r: Row) => shapes.get(r.group || r.key) ?? "circle";
   const axis = (a: Axis) => ({
     type: "value", name: a.title, scale: true,
     nameTextStyle: { color: p.muted, fontFamily: p.sans, fontSize: 12 },
@@ -208,6 +220,7 @@ export function option3d(o: {
   });
   const item = (r: Row) => ({
     id: r.key, name: r.named ? modelLabel(r.short) : "", value: [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], hover: r.hover,
+    symbol: shapeOf(r),
     itemStyle: { color: modelColour(r), opacity: r.dim ? 0.12 : r.best ? 1 : 0.75, borderColor: r.best ? p.ink : "transparent", borderWidth: r.best ? 1 : 0 },
   });
   const series: any[] = [];
@@ -314,13 +327,12 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     const step = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((m) => m * power >= peak) ?? 10;
     return step * power;
   })();
-  const vibrancy = familyVibrancy(allPoints, {
+  const shapes = familyShapes(allPoints, {
     groupOf: (q: any) => q.group,
     familyOf: (q: any) => q.family,
     strengthOf: (q: any) => q.score,
   });
-  const modelColour = (q: any) => vibrantColor(familyColor(q.family || ""), vibrancy.get(q.group) ?? 1);
-  const labelColour = (q: any) => vibrantColor(familyColor(q.family || ""), Math.max(0.62, vibrancy.get(q.group) ?? 1));
+  const shapeOf = (q: any) => shapes.get(q.group) ?? "circle";
   // One annotation per model: on the focused plan when it covers the model, otherwise on the curve
   // reaching furthest right, and once per contiguous effort range on that curve.
   const curves = o.plans.map((plan) => ({
@@ -347,8 +359,8 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     series.push({
       type: "scatter", name: plan.name, z: 2, symbolSize: 6, silent: false,
       data: plan.points.filter((q) => !q.best).map((q) => ({ name: q.key, value: [q.tasks, q.score], hover: q.hover,
-        symbolSize: 5 + 2 * (vibrancy.get(q.group) ?? 1),
-        itemStyle: { color: alpha(modelColour(q), 0.22), borderWidth: 0 } })),
+        symbol: shapeOf(q),
+        itemStyle: { color: alpha(colour, 0.22), borderWidth: 0 } })),
       itemStyle: { color: alpha(colour, 0.2), borderWidth: 0 },
       emphasis: { focus: "series", itemStyle: { opacity: 0.75 } },
       blur: { itemStyle: { opacity: 0.08 } },
@@ -356,10 +368,10 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     series.push({
       type: "line", name: plan.name, z: 3, symbol: "circle", symbolSize: 10, smooth: false,
       data: best.map((q) => ({ name: q.key, value: [q.tasks, q.score], hover: q.hover,
-        symbolSize: 8 + 3.5 * (vibrancy.get(q.group) ?? 1),
-        itemStyle: { color: modelColour(q), borderColor: p.card, borderWidth: 1.6 },
+        symbol: shapeOf(q), symbolSize: 9,
+        itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
         label: labelled?.has(q.key)
-          ? { show: true, formatter: modelLabel(q.short || q.label), position: "top", ...labelStyle(labelColour(q), { fontSize: 11, distance: 6 }) }
+          ? { show: true, formatter: modelLabel(q.short || q.label), position: "top", ...labelStyle(colour, { fontSize: 11, distance: 6 }) }
           : { show: false } })),
       lineStyle: { color: colour, width: 3, type: plan.dash ? "dashed" : "solid" },
       itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },

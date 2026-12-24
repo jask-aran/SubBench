@@ -55,9 +55,12 @@ export function curveLabels(curves, { groupOf, xOf, preferCurve = null }) {
   return chosen;
 }
 
-// Vibrancy per model within its family: the strongest model has the fullest colour,
-// the rest fade toward muted while keeping the family's hue. Higher strength is better.
-export function familyVibrancy(items, { groupOf, familyOf, strengthOf }) {
+// Marker shapes for models, ranked by peak score within their family: the strongest model
+// gets the first shape, the next the second, and so on. A family can exceed the six shapes,
+// so the shape cycles after that.
+export const MODEL_SHAPES = ["diamond", "triangle", "rect", "circle", "roundRect", "pin"];
+
+function familyRanks(items, { groupOf, familyOf, strengthOf }) {
   const family = new Map();
   const strength = new Map();
   for (const item of items) {
@@ -74,11 +77,30 @@ export function familyVibrancy(items, { groupOf, familyOf, strengthOf }) {
     if (!byFamily.has(fam)) byFamily.set(fam, []);
     byFamily.get(fam).push([group, s]);
   }
-  const out = new Map();
+  const ranks = new Map();
   for (const list of byFamily.values()) {
-    const ranked = [...new Set(list.map(([, s]) => s))].sort((a, b) => b - a);
-    const step = ranked.length <= 1 ? 0 : Math.max(0.16, 0.65 / (ranked.length - 1));
-    for (const [group, s] of list) out.set(group, Math.max(0.2, 1 - ranked.indexOf(s) * step));
+    const ordered = [...new Set(list.map(([, s]) => s))].sort((a, b) => b - a);
+    for (const [group, s] of list) ranks.set(group, { rank: ordered.indexOf(s), count: ordered.length });
+  }
+  return ranks;
+}
+
+// Vibrancy per model within its family: the strongest model has the fullest colour,
+// the rest fade toward the background while keeping the family's hue.
+export function familyVibrancy(items, opts) {
+  const out = new Map();
+  for (const [group, { rank, count }] of familyRanks(items, opts)) {
+    const step = count <= 1 ? 0 : Math.max(0.16, 0.65 / (count - 1));
+    out.set(group, Math.max(0.2, 1 - rank * step));
+  }
+  return out;
+}
+
+// Shape marker per model, ordered by peak score within its family.
+export function familyShapes(items, opts) {
+  const out = new Map();
+  for (const [group, { rank }] of familyRanks(items, opts)) {
+    out.set(group, MODEL_SHAPES[rank % MODEL_SHAPES.length]);
   }
   return out;
 }

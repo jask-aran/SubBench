@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { modelLabel, contiguousRuns, curveAnnotations, groupAnnotations, curveLabels, familyVibrancy }
+import { modelLabel, contiguousRuns, curveAnnotations, groupAnnotations, curveLabels, familyVibrancy, familyShapes, MODEL_SHAPES }
   from "../web/src/lib/labels.js";
 
 test("a model label drops its reasoning tier so variants share one name", () => {
@@ -61,4 +61,21 @@ test("vibrancy runs down a family while families do not affect each other", () =
   assert.ok(vib.get("sonnet") < vib.get("opus") && vib.get("haiku") < vib.get("sonnet"));
   assert.equal(vib.get("gpt"), 1);
   assert.ok(vib.get("mini") < vib.get("gpt"));
+});
+
+
+test("model shapes follow peak score within a family", () => {
+  const rows = [
+    { group: "opus", family: "Anthropic", score: 64 },
+    { group: "opus-low", family: "Anthropic", score: 20 },
+    { group: "sonnet", family: "Anthropic", score: 58 },
+    { group: "gpt", family: "OpenAI", score: 60 },
+    { group: "mini", family: "OpenAI", score: 40 },
+  ];
+  const shapes = familyShapes(rows, { groupOf: (r) => r.group, familyOf: (r) => r.family, strengthOf: (r) => r.score });
+  assert.equal(shapes.get("opus"), MODEL_SHAPES[0]);
+  assert.equal(shapes.get("sonnet"), MODEL_SHAPES[1]);
+  assert.equal(shapes.get("opus-low"), MODEL_SHAPES[2]);
+  assert.equal(shapes.get("gpt"), MODEL_SHAPES[0]);
+  assert.equal(shapes.get("mini"), MODEL_SHAPES[1]);
 });
