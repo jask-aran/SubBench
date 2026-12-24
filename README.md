@@ -1,8 +1,8 @@
 # SubBench
 
 SubBench measures the API-equivalent value of a coding-agent subscription. It joins the
-token usage that Codex CLI and Claude Code record on this machine with the quota movement
-that the provider reports for the same period.
+token usage that Codex CLI, Claude Code and OpenCode's OpenAI provider record on this
+machine with the quota movement that the provider reports for the same period.
 
 The collector is one executable. It needs no Python, Node, ccusage or Codex installation:
 
@@ -28,8 +28,8 @@ All four are built in.
 
 | Collector | Source | Result |
 |---|---|---|
-| File watcher | Agent JSONL logs | A trigger. It reads file metadata only. |
-| Log reader | Agent JSONL logs | Token counts and API-equivalent cost, per day and model. |
+| File watcher | Agent logs and OpenCode's SQLite database | A trigger. It reads file metadata only. |
+| Log reader | Agent JSONL logs and OpenCode SQLite | Token counts and API-equivalent cost, per day and model. |
 | Codex meter | ChatGPT usage endpoint, with the Codex login | Quota percent, window length, reset time and plan. |
 | Claude meter | Claude OAuth usage endpoint, with the Claude Code login | The same values for Claude. |
 
@@ -48,6 +48,33 @@ the same things ccusage counts:
 `tests/test_parity.py` holds the reader to ccusage's own output for generated logs that
 exercise each of these rules (packaging/prices/README.md). `--runner npx` still runs
 ccusage instead.
+
+### OpenCode
+
+OpenCode keeps its sessions in `$XDG_DATA_HOME/opencode/opencode.db` (by default
+`~/.local/share/opencode/opencode.db`). The built-in Codex reader reads the OpenAI
+assistant messages in that database whose credential is a ChatGPT OAuth login. The
+credential's account id selects the same Codex account as `~/.codex/auth.json`, so
+OpenCode usage is added to that account's usage report and paired with the Codex quota
+readings for the same time period. The message's UTC completion time gives the day and
+hour buckets; the model and token counts use the same pricing rules as Codex CLI
+rollouts. OpenCode's `output` excludes reasoning, so the Codex price is calculated on
+output plus reasoning, with reasoning recorded as the subset it is.
+
+Only OpenAI OAuth usage is read. OpenCode also runs Claude through `claude-agent`, but
+that path writes a normal Claude Code transcript under `~/.claude/projects`; the Claude
+reader already counts it, so it is not read again here. Flat-rate OpenCode providers and
+API-key sessions do not spend a subscription quota and are not included. The database is
+opened read-only, and only timing, model, token counts and the account id are read; no
+prompt, reply or path is selected.
+
+When OpenCode support first collects usage, readings already stored may predate the
+first Codex import that contains it. Each such reading gets the OpenCode spend that
+occurred at or before its own observation time and inside its reset window, recorded in
+`usage_adjustments`; readings after that point already receive the spend through their
+import and are not adjusted again. The mapping uses each message's own completion time,
+so quota movement from a stretch such as OpenCode's 2026-12-23 morning usage is paired
+with the Codex readings taken during it rather than with a later whole-day import.
 
 ### Optional ccusage backup
 

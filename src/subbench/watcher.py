@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Callable, Sequence
 
-from . import account
+from . import account, opencode_logs
 from .ccusage import CcusageSchemaError, compare_daily_tokens, normalise_payload
 from .entitlement import MeterDeferred, collect_entitlements, meter_retry_in
 from .incremental import AuthFileDetector, LogChangeDetector
@@ -158,6 +158,7 @@ def refresh_if_due(db, *, last_refreshed: float, now: float, emit) -> float:
 def collect_target(db, *, target: WatchTarget, runner: str) -> tuple[bool, str]:
     messages: list[str] = []
     failed = False
+    native_used = False
     account_id = (account.active_account_id() if target.provider == "codex"
                   else account.active_claude_account_id() if target.provider == "claude" else None)
 
@@ -194,6 +195,7 @@ def collect_target(db, *, target: WatchTarget, runner: str) -> tuple[bool, str]:
                 unknown = sorted(reader(target.provider).prices.unknown) if reader(target.provider).prices else []
                 if unknown:
                     messages.append(f"no price for {', '.join(unknown)}")
+                native_used = True
             except (OSError, CcusageSchemaError, ValueError) as error:
                 messages.append(f"usage error: {error}")
                 failed = True
@@ -202,6 +204,19 @@ def collect_target(db, *, target: WatchTarget, runner: str) -> tuple[bool, str]:
     else:
         command = ccusage_command(runner=runner, provider=target.provider, report=target.report)
         failed = _collect_ccusage(db, target=target, command=command, account_id=account_id, messages=messages)
+
+    if target.provider == "codex" and runner == "native" and native_used:
+        try:
+            log_reader = reader("codex")
+            events = log_reader.opencode_events()
+            cutover = datetime.now(timezone.utc).isoformat()
+            changed = opencode_logs.attribute_history(
+                db, events, log_reader.prices, account_id=account_id, cutover_at=cutover,
+            )
+            if changed:
+                messages.append(f"OpenCode history mapped to {changed} reading(s)")
+        except Exception as error:  # noqa: BLE001 - mapping must not stop collection
+            messages.append(f"OpenCode history mapping failed: {error}")
 
     try:
         entitlements = collect_entitlements(target.provider)

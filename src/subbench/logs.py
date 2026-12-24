@@ -35,7 +35,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable
 
-from . import codex_logs
+from . import account, codex_logs, opencode_logs
 from .prices import Prices, Tokens, default_prices
 
 CODEX_FALLBACK_MODEL = codex_logs.FALLBACK_MODEL
@@ -77,13 +77,13 @@ def roots(provider: str) -> list[Path]:
     if provider == "claude":
         return claude_roots()
     if provider == "codex":
-        return codex_roots()
+        return [*codex_roots(), opencode_logs.data_dir()]
     raise ValueError(f"unsupported provider: {provider}")
 
 
 def discover(provider: str) -> list[Path]:
     if provider == "codex":
-        return [path for _, path in codex_logs.discover()]
+        return [path for _, path in codex_logs.discover()] + opencode_logs.discover()
     files: list[Path] = []
     seen: set[Path] = set()
     for root in claude_roots():
@@ -411,6 +411,7 @@ class LogReader:
         self.prices = prices
         self._files: dict[Path, _FileState] = {}
         self._codex = codex_logs.CodexReader() if provider == "codex" else None
+        self._opencode = opencode_logs.OpenCodeReader() if provider == "codex" else None
 
     def _prices(self) -> Prices:
         if self.prices is None:
@@ -450,10 +451,22 @@ class LogReader:
             state.offset += end
         return state.entries
 
+    def opencode_events(self) -> list[codex_logs.Counted]:
+        """OpenAI-provider usage read from OpenCode, for historical period mapping."""
+        if self._opencode is None:
+            return []
+        return self._opencode.events(account.active_account_id())
+
+    def _codex_events(self) -> list[codex_logs.Counted]:
+        events = self._codex.events() if self._codex is not None else []
+        if self._opencode is not None:
+            events = [*events, *self.opencode_events()]
+        return events
+
     def entries(self) -> list[Entry]:
         prices = self._prices()
         if self._codex is not None:
-            return [_codex_entry(item) for item in self._codex.events()]
+            return [_codex_entry(item) for item in self._codex_events()]
         paths = discover("claude")
         for gone in set(self._files) - set(paths):
             self._files.pop(gone, None)
@@ -466,14 +479,14 @@ class LogReader:
     def hourly(self) -> dict[tuple[str, str], dict[str, float]]:
         prices = self._prices()
         if self._codex is not None:
-            return codex_logs.hourly(self._codex.events(), prices)
+            return codex_logs.hourly(self._codex_events(), prices)
         return hourly_buckets(self.entries(), prices)
 
     def daily(self, *, since: date | None = None) -> dict[str, Any]:
         """The ccusage `daily --json` report for this provider."""
         prices = self._prices()
         if self._codex is not None:
-            report = codex_logs.daily(self._codex.events(), prices)
+            report = codex_logs.daily(self._codex_events(), prices)
             if since is not None:
                 report["daily"] = [row for row in report["daily"] if row["date"] >= since.isoformat()]
             return report

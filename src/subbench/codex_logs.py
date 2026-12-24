@@ -860,6 +860,21 @@ def cell_cost(model: str, cell: ModelDay, prices: Prices, tier: str) -> float:
     return codex_cost(cell.tokens, rate, default_tier=tier) if rate is not None else 0.0
 
 
+def event_cost(event: Event, prices: Prices, *, tier: str | None = None) -> float:
+    """Price one already-separated usage event, with the same rules as the daily report."""
+    rate = prices.rate(event.model)
+    if rate is None:
+        return 0.0
+    tier = config_tier() if tier is None else tier
+    inp, cached, creation, out, _reasoning, _total = normalize(event.usage)
+    cell = ModelDay()
+    long = inp > rate.split_threshold
+    cell.tokens.total.add(inp, cached, creation, out, long)
+    if event.tier is not None:
+        cell.tokens.recorded[event.tier].add(inp, cached, creation, out, long)
+    return codex_cost(cell.tokens, rate, default_tier=tier)
+
+
 def daily(events: Iterable[Counted], prices: Prices, *, tier: str | None = None) -> dict[str, Any]:
     """The `ccusage codex daily --json` report, in the per-model breakdown shape SubBench stores."""
     tier = config_tier() if tier is None else tier

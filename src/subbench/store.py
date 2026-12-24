@@ -110,6 +110,21 @@ CREATE TABLE IF NOT EXISTS reports (
     generated_at TEXT NOT NULL,
     payload      TEXT NOT NULL
 );
+-- Spend found after a reading was priced, attributed to that reading's exact time period.
+-- The one current case is OpenCode's OpenAI usage: it has per-message timestamps but did
+-- not enter Codex's daily imports until OpenCode support arrived, so readings collected
+-- before the first OpenCode-inclusive import need the spend added once. New readings get
+-- the spend through their import and have no adjustment row.
+CREATE TABLE IF NOT EXISTS usage_adjustments (
+    provider     TEXT NOT NULL,
+    account_key  TEXT NOT NULL,
+    window       TEXT NOT NULL,
+    observed_at  TEXT NOT NULL,
+    cost_usd     REAL NOT NULL,
+    reason       TEXT NOT NULL,
+    updated_at   TEXT NOT NULL,
+    PRIMARY KEY (provider, account_key, window, observed_at)
+);
 -- Invalidation is driven by the handful of imports that moved, and finds the readings they
 -- affect by provider, account and moment.
 CREATE INDEX IF NOT EXISTS priced_by_reading
@@ -440,6 +455,61 @@ def save_entitlements(db: sqlite3.Connection, rows: Iterable[EntitlementWindow],
     return len(values)
 
 
+def apply_usage_adjustments(
+    db: sqlite3.Connection,
+    rows: Iterable[dict[str, Any]],
+    *,
+    now: str | None = None,
+) -> int:
+    """Record exact-period spend discovered after a reading was priced.
+
+    Existing priced_points rows change by the difference from their previous adjustment,
+    so repeating the call is idempotent. A reading priced again later also sees the row
+    through PRICED_WINDOWS_SQL.
+    """
+    values = list(rows)
+    if not values:
+        return 0
+    stamp = now or imported_at()
+    changed = 0
+    with db:
+        for row in values:
+            provider = str(row["provider"])
+            account_key = str(row.get("account_key") or "")
+            window = str(row["window"])
+            observed_at = str(row["observed_at"])
+            cost = float(row["cost_usd"])
+            if abs(cost) < 1e-12:
+                continue
+            reason = str(row.get("reason") or "usage adjustment")
+            old_row = db.execute(
+                """SELECT cost_usd FROM usage_adjustments
+                   WHERE provider = ? AND account_key = ? AND window = ? AND observed_at = ?""",
+                (provider, account_key, window, observed_at),
+            ).fetchone()
+            old = float(old_row["cost_usd"]) if old_row is not None else 0.0
+            delta = cost - old
+            if abs(delta) < 1e-12:
+                continue
+            db.execute(
+                """INSERT INTO usage_adjustments
+                   (provider, account_key, window, observed_at, cost_usd, reason, updated_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)
+                   ON CONFLICT(provider, account_key, window, observed_at) DO UPDATE SET
+                     cost_usd = excluded.cost_usd,
+                     reason = excluded.reason,
+                     updated_at = excluded.updated_at""",
+                (provider, account_key, window, observed_at, cost, reason, stamp),
+            )
+            db.execute(
+                """UPDATE priced_points SET cost_usd = cost_usd + ?
+                   WHERE provider = ? AND account_key = ? AND window = ? AND observed_at = ?""",
+                (delta, provider, account_key, window, observed_at),
+            )
+            changed += 1
+    return changed
+
+
 # ccusage re-reports its whole history on every run and is not stable between runs:
 # identical commands on the same account have returned reports differing by several
 # whole days. Differencing a lifetime total therefore manufactures large phantom
@@ -478,7 +548,7 @@ _PRICED_WINDOWS_TEMPLATE = """
         {unpriced_only}
     ), priced AS (
         SELECT s.*,
-               CASE WHEN substr(s.window, 1, 7) = 'weekly_' THEN
+               (CASE WHEN substr(s.window, 1, 7) = 'weekly_' THEN
                -- A scoped window: the spend of its own model family only.
                (SELECT COALESCE(SUM({model_cost}), 0.0)
                   FROM usage_rows u
@@ -492,7 +562,13 @@ _PRICED_WINDOWS_TEMPLATE = """
                    -- An undated row cannot be placed in or out of the window. Counting it
                    -- keeps the numerator whole; dropping it would silently report $0.
                    AND (u.period_start IS NULL OR {in_window})
-               ) END AS cost_usd,
+               ) END
+               + COALESCE((SELECT a.cost_usd FROM usage_adjustments a
+                            WHERE a.provider = s.provider
+                              AND a.account_key = COALESCE(s.account_id, '')
+                              AND a.window = s.window
+                              AND a.observed_at = s.observed_at), 0.0)
+               ) AS cost_usd,
                CASE WHEN substr(s.window, 1, 7) = 'weekly_'
                       OR NOT EXISTS (SELECT 1 FROM temp.subbench_scopes) THEN 0.0 ELSE
                -- Every scoped family's spend inside this window, for scopes.separate.

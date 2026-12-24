@@ -39,7 +39,7 @@ def run_doctor(db: sqlite3.Connection, database_path: Path, providers: Iterable[
     checks.append(_database_check(db, database_path))
     for provider in selected:
         logs = list(discover_logs(provider))
-        checks.append(Check(f"{provider} logs", "ok" if logs else "warn", f"{len(logs)} JSONL files detected" if logs else "no JSONL logs detected"))
+        checks.append(Check(f"{provider} logs", "ok" if logs else "warn", f"{len(logs)} local source(s) detected" if logs else "no local logs detected"))
         checks.append(_ccusage_check(db, provider))
         checks.extend(_freshness_checks(db, provider))
         unobserved = _unobserved_quota_check(db, provider)

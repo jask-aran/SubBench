@@ -26,7 +26,8 @@ PSEUDONYM_VERSION = "v1"
 READ_FIELDS = {
     "claude": ["timestamp", "requestId", "message.id", "message.model",
                "message.usage (input, cache write, cache read, output token counts)"],
-    "codex": ["timestamp", "turn_context.model", "token_count totals (input, cached, output, reasoning)"],
+    "codex": ["timestamp", "turn_context.model", "token_count totals (input, cached, output, reasoning)",
+              "OpenCode SQLite: assistant message time, model, token counts and the ChatGPT account id of the OAuth credential"],
 }
 
 # What a push sends. Raw usage rows (daily token counts per model) are only sent when
