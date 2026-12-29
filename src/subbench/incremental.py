@@ -1,17 +1,9 @@
 from __future__ import annotations
 
-import os
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
-from .account import auth_file, registry_file
-
-
-@dataclass(frozen=True)
-class FileStamp:
-    size: int
-    mtime_ns: int
+from .discovery import auth_file, registry_file
+from .discovery import discover as discover_logs
 
 
 class LogChangeDetector:
@@ -19,17 +11,17 @@ class LogChangeDetector:
 
     def __init__(self, provider: str) -> None:
         self.provider = provider
-        self._state: dict[Path, FileStamp] = {}
+        self._state: dict[Path, tuple[int, int]] = {}
         self._initialised = False
 
     def scan(self) -> bool:
-        current: dict[Path, FileStamp] = {}
+        current: dict[Path, tuple[int, int]] = {}
         for path in discover_logs(self.provider):
             try:
                 stat = path.stat()
             except OSError:
                 continue
-            current[path] = FileStamp(size=stat.st_size, mtime_ns=stat.st_mtime_ns)
+            current[path] = (stat.st_size, stat.st_mtime_ns)
 
         if not self._initialised:
             self._state = current
@@ -53,7 +45,7 @@ class AuthFileDetector:
 
     def __init__(self, provider: str) -> None:
         self.provider = provider
-        self._stamp: FileStamp | None = None
+        self._stamp: tuple[int, int] | None = None
         self._initialised = False
 
     def scan(self) -> bool:
@@ -69,7 +61,7 @@ class AuthFileDetector:
                 continue
             size += stat.st_size
             latest = max(latest, stat.st_mtime_ns)
-        current = FileStamp(size=size, mtime_ns=latest)
+        current = (size, latest)
         if not self._initialised:
             self._stamp = current
             self._initialised = True
@@ -77,9 +69,3 @@ class AuthFileDetector:
         changed = current != self._stamp
         self._stamp = current
         return changed
-
-
-def discover_logs(provider: str) -> Iterable[Path]:
-    from .logs import discover
-
-    return discover(provider)

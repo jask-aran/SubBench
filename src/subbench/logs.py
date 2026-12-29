@@ -28,7 +28,6 @@ stopped; a file that shrank or was replaced is read again from the start.
 from __future__ import annotations
 
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
@@ -36,39 +35,15 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from . import account, codex_logs, opencode_logs
+from .discovery import claude_roots, discover, homes, opencode_dir
 from .prices import Prices, Tokens, default_prices
 
 CODEX_FALLBACK_MODEL = codex_logs.FALLBACK_MODEL
 
 
-def claude_bases() -> list[Path]:
-    configured = os.environ.get("CLAUDE_CONFIG_DIR")
-    if configured is not None and configured.strip():
-        bases = []
-        for part in configured.split(","):
-            if not part.strip():
-                continue
-            path = Path(part.strip()).expanduser()
-            if path.name == "projects" and path.is_dir():
-                path = path.parent
-            bases.append(path)
-        return bases
-    xdg = os.environ.get("XDG_CONFIG_HOME")
-    config = Path(xdg).expanduser() if xdg else Path.home() / ".config"
-    return [config / "claude", Path.home() / ".claude"]
-
-
-def claude_roots() -> list[Path]:
-    seen: list[Path] = []
-    for base in claude_bases():
-        if base not in seen:
-            seen.append(base)
-    return [base / "projects" for base in seen]
-
-
 def codex_roots() -> list[Path]:
     roots: list[Path] = []
-    for home in codex_logs.homes():
+    for home in homes():
         roots.extend([home / "sessions", home / "archived_sessions"])
     return roots
 
@@ -77,26 +52,8 @@ def roots(provider: str) -> list[Path]:
     if provider == "claude":
         return claude_roots()
     if provider == "codex":
-        return [*codex_roots(), opencode_logs.data_dir()]
+        return [*codex_roots(), opencode_dir()]
     raise ValueError(f"unsupported provider: {provider}")
-
-
-def discover(provider: str) -> list[Path]:
-    if provider == "codex":
-        return [path for _, path in codex_logs.discover()] + opencode_logs.discover()
-    files: list[Path] = []
-    seen: set[Path] = set()
-    for root in claude_roots():
-        if root.is_dir():
-            for dirpath, _dirs, names in os.walk(root):
-                for name in names:
-                    if name.endswith(".jsonl"):
-                        path = Path(dirpath) / name
-                        if path.is_file() and path not in seen:
-                            seen.add(path)
-                            files.append(path)
-    files.sort(key=lambda p: str(p))
-    return files
 
 
 @dataclass
@@ -412,6 +369,32 @@ class LogReader:
         self._files: dict[Path, _FileState] = {}
         self._codex = codex_logs.CodexReader() if provider == "codex" else None
         self._opencode = opencode_logs.OpenCodeReader() if provider == "codex" else None
+
+    def parts(self) -> dict[str, tuple[str, Any]]:
+        """What has been read, in pieces: name -> (a stamp that moves when the piece does, the piece)."""
+        found: dict[str, tuple[str, Any]] = {}
+        if self.prices is not None:
+            found[":prices"] = ("|".join(sorted(self.prices.unknown)), self.prices)
+        if self._codex is None:
+            for path, state in self._files.items():
+                found[str(path)] = (f"{state.inode}:{state.offset}", state)
+            return found
+        for path, parse in self._codex._files.items():
+            found[str(path)] = (f"{parse.inode}:{parse.offset}:{parse.size}:{parse.mtime_ns}", parse)
+        found[":bursts"] = (repr(self._codex._bursts), self._codex._bursts)
+        found[":opencode"] = (repr(self._opencode._signature), self._opencode)
+        return found
+
+    def restore(self, parts: dict[str, Any]) -> None:
+        """Continue from pieces that `parts` gave."""
+        parts = dict(parts)
+        self.prices = parts.pop(":prices", self.prices)
+        if self._codex is None:
+            self._files = {Path(name): state for name, state in parts.items()}
+            return
+        self._codex._bursts = parts.pop(":bursts", {})
+        self._opencode = parts.pop(":opencode", self._opencode)
+        self._codex._files = {Path(name): parse for name, parse in parts.items()}
 
     def _prices(self) -> Prices:
         if self.prices is None:

@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-from . import __version__, account, config, logs, privacy, service
+from . import __version__, account, config, idle, logs, privacy, service
 from .ccusage import CcusageSchemaError, normalise_payload
 from .charts import render_product_series, render_value_history
 from .doctor import exit_code as doctor_exit_code
@@ -272,6 +272,9 @@ def main(argv: Sequence[str] | None = None) -> int:
         return doctor_exit_code(checks)
     if args.command == "watch":
         providers = ("claude", "codex") if args.provider == "all" else (args.provider,)
+        if not args.once:
+            db.close()
+            idle.start(str(args.database), args.runner, args.interval, args.debounce, args.reconcile, list(providers))
         return watch(db, targets=[WatchTarget(provider=p) for p in providers], runner=args.runner, interval_seconds=args.interval, debounce_seconds=args.debounce, reconcile_seconds=args.reconcile, once=args.once)
     if args.command == "collect" and args.runner == "native":
         raw, payload = native_report(args.provider, args.report)

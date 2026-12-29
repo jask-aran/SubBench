@@ -84,7 +84,7 @@ def test_a_deferred_read_is_reported_but_not_as_unavailable(login, monkeypatch, 
 def test_a_deferred_read_is_retried_when_the_wait_ends(monkeypatch):
     # Without a retry, a deferred reading waited for the next log change, which can be in
     # the next window when the agent goes idle; the end of a burst of use was lost.
-    from subbench import watcher
+    from subbench import incremental, watcher
 
     clock = {"now": 5000.0}
     monkeypatch.setattr(watcher.time, "monotonic", lambda: clock["now"])
@@ -98,8 +98,8 @@ def test_a_deferred_read_is_retried_when_the_wait_ends(monkeypatch):
 
     monkeypatch.setattr(watcher.time, "sleep", fake_sleep)
     monkeypatch.setattr(watcher, "refresh_if_due", lambda db, **kw: kw["now"])
-    monkeypatch.setattr(watcher.LogChangeDetector, "scan", lambda self: False)
-    monkeypatch.setattr(watcher.AuthFileDetector, "scan", lambda self: False)
+    monkeypatch.setattr(incremental.LogChangeDetector, "scan", lambda self: False)
+    monkeypatch.setattr(incremental.AuthFileDetector, "scan", lambda self: False)
     collected = []
 
     def collect(db, *, target, runner):

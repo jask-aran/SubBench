@@ -21,7 +21,6 @@ own rollouts, so the hourly table and quota-window pairing see the same period.
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 from bisect import bisect_right
 from dataclasses import dataclass
@@ -30,33 +29,14 @@ from pathlib import Path
 from typing import Any
 
 from . import codex_logs
+from .discovery import opencode_db
 
 _OPENAI = "openai"
 
 
-def data_dir() -> Path:
-    base = os.environ.get("XDG_DATA_HOME")
-    root = Path(base).expanduser() if base else Path.home() / ".local" / "share"
-    return root / "opencode"
-
-
-def db_path() -> Path:
-    return data_dir() / "opencode.db"
-
-
-def change_paths() -> list[Path]:
-    """The SQLite database and its WAL: either changing means OpenCode wrote usage."""
-    db = db_path()
-    return [path for path in (db, Path(str(db) + "-wal")) if path.is_file()]
-
-
-def discover() -> list[Path]:
-    return change_paths()
-
-
 def _stamp() -> tuple[tuple[int, int, int], ...]:
     stamp = []
-    for path in (db_path(), Path(str(db_path()) + "-wal")):
+    for path in (opencode_db(), Path(str(opencode_db()) + "-wal")):
         try:
             stat = path.stat()
         except OSError:
@@ -168,16 +148,16 @@ class OpenCodeReader:
         self._events: list[codex_logs.Counted] = []
 
     def events(self, account_id: str | None = None) -> list[codex_logs.Counted]:
-        stamp = (_stamp(), db_path().exists(), account_id)
+        stamp = (_stamp(), opencode_db().exists(), account_id)
         if stamp == self._signature:
             return [codex_logs.Counted(self._copy(item.event), item.ms) for item in self._events]
         self._signature = stamp
-        if not db_path().is_file():
+        if not opencode_db().is_file():
             self._events = []
             return []
         con: sqlite3.Connection | None = None
         try:
-            con = sqlite3.connect(f"{db_path().as_uri()}?mode=ro", uri=True, timeout=1.0)
+            con = sqlite3.connect(f"{opencode_db().as_uri()}?mode=ro", uri=True, timeout=1.0)
             con.row_factory = sqlite3.Row
             con.execute("PRAGMA busy_timeout = 1000")
             accounts = _credential_accounts(con)

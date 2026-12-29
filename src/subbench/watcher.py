@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ctypes
 import json
 import os
 import shutil
@@ -13,10 +12,9 @@ from typing import Any, Callable, Sequence
 from . import account, opencode_logs
 from .ccusage import CcusageSchemaError, compare_daily_tokens, normalise_payload
 from .entitlement import MeterDeferred, collect_entitlements, meter_retry_in
-from .incremental import AuthFileDetector, LogChangeDetector
+from .idle import PUSH_INTERVAL_SECONDS, RunPass, flushed, loop
 from .logs import LogReader, raw as logs_raw
 from .push import build_reports, push_all
-from .regression import clear_caches
 from .store import dropped_periods, plan_moves, save_entitlements, save_hourly, save_import, upsert_account
 
 
@@ -118,25 +116,6 @@ def _check_ccusage(db, *, provider: str, payload: Any, messages: list[str]) -> N
 
 TRUNCATION_RETRIES = 2
 
-# Pushing is not collection. It runs on its own slow clock so a slow or unreachable
-# server can never delay a quota reading, and a failure is reported without failing
-# the cycle -- the local database remains the source of truth either way. A cycle with
-# nothing pending costs one indexed query and sends no request.
-PUSH_INTERVAL_SECONDS = 1800.0
-
-
-def release_memory() -> None:
-    """Hand freed memory back to the system between passes.
-
-    glibc keeps what a large parse or derivation freed, so the idle collector held over a
-    gigabyte for about a hundred megabytes of live data. Other C libraries have no
-    malloc_trim, and there this does nothing.
-    """
-    try:
-        ctypes.CDLL(None).malloc_trim(0)
-    except (AttributeError, OSError, TypeError):
-        pass
-
 
 def refresh_if_due(db, *, last_refreshed: float, now: float, emit) -> float:
     """Re-derive the measurements, then send them if there is anywhere to send them.
@@ -156,8 +135,6 @@ def refresh_if_due(db, *, last_refreshed: float, now: float, emit) -> float:
     except Exception as error:  # noqa: BLE001 - collection must survive any derivation failure
         emit(f"{datetime.now(timezone.utc).isoformat()} derive failed: {error}")
         return now
-    finally:
-        clear_caches()
 
     url = os.environ.get("SUBBENCH_PUSH_URL")
     token = os.environ.get("SUBBENCH_PUSH_TOKEN")
@@ -303,6 +280,26 @@ def _collect_ccusage(db, *, target: WatchTarget, command: list[str], account_id:
     return False
 
 
+def in_process_pass(db, *, targets: Sequence[WatchTarget], runner: str, emit: Callable[[str], None]) -> RunPass:
+    """A collection pass in this process. The service runs each one in its own (idle.py)."""
+    by_provider = {target.provider: target for target in targets}
+
+    def run(due: list[str], refresh: bool) -> tuple[bool, dict[str, float]]:
+        good, retries = True, {}
+        for provider in due:
+            ok, message = collect_target(db, target=by_provider[provider], runner=runner)
+            emit(f"{datetime.now(timezone.utc).isoformat()} {message}")
+            good = good and ok
+            retry = meter_retry_in(provider)
+            if retry is not None:
+                retries[provider] = retry
+        if refresh:
+            refresh_if_due(db, last_refreshed=0.0, now=time.monotonic(), emit=emit)
+        return good, retries
+
+    return run
+
+
 def watch(
     db,
     *,
@@ -312,70 +309,12 @@ def watch(
     once: bool = False,
     debounce_seconds: float = 60.0,
     reconcile_seconds: float = 21600.0,
-    emit: Callable[[str], None] | None = None,
+    emit: Callable[[str], None] = flushed,
 ) -> int:
-    """Watch local logs cheaply and collect only after changes or reconciliation."""
-    if emit is None:
-        # Under systemd or launchd stdout is a pipe, which Python buffers in blocks, so the
-        # service log stayed empty for hours unless each line is flushed.
-        def emit(message: str) -> None:
-            print(message, flush=True)
-
-    if interval_seconds <= 0 or debounce_seconds < 0 or reconcile_seconds <= 0:
-        raise ValueError("watch intervals must be positive")
-
-    detectors = {target.provider: LogChangeDetector(target.provider) for target in targets}
-    auth_detectors = {target.provider: AuthFileDetector(target.provider) for target in targets}
-    pending_since: dict[str, float] = {}
-    pending_debounce: dict[str, float] = {}
-    last_collected: dict[str, float] = {target.provider: 0.0 for target in targets}
-    # Zero rather than now, so the first cycle derives instead of leaving the stored
-    # measurements half an hour behind from the moment the collector starts.
-    last_refreshed = 0.0
-
-    # Prime the auth detectors so a switch at runtime is reported as a change,
-    # without treating the initial on-disk state as one.
-    for target in targets:
-        auth_detectors[target.provider].scan()
-
-    while True:
-        failed = worked = False
-        now = time.monotonic()
-        for target in targets:
-            provider = target.provider
-            if detectors[provider].scan():
-                pending_since.setdefault(provider, now)
-                pending_debounce[provider] = debounce_seconds
-            if auth_detectors[provider].scan():
-                # codex-auth switch observed: capture immediately, regardless of log activity.
-                pending_since[provider] = now
-                pending_debounce[provider] = 0.0
-                emit(f"{datetime.now(timezone.utc).isoformat()} {provider}: active-account change detected, reconciling")
-
-            debounce = pending_debounce.get(provider, debounce_seconds)
-            due_to_change = provider in pending_since and now - pending_since[provider] >= debounce
-            due_to_reconcile = now - last_collected[provider] >= reconcile_seconds
-            if once or due_to_change or due_to_reconcile:
-                ok, message = collect_target(db, target=target, runner=runner)
-                emit(f"{datetime.now(timezone.utc).isoformat()} {message}")
-                failed = failed or not ok
-                worked = True
-                last_collected[provider] = now
-                pending_since.pop(provider, None)
-                pending_debounce.pop(provider, None)
-                retry = meter_retry_in(provider)
-                if retry is not None:
-                    pending_since[provider] = now
-                    pending_debounce[provider] = retry
-
-        refreshed = refresh_if_due(db, last_refreshed=last_refreshed, now=now, emit=emit)
-        if worked or refreshed != last_refreshed:
-            release_memory()
-        last_refreshed = refreshed
-
-        if once:
-            return 1 if failed else 0
-        try:
-            time.sleep(interval_seconds)
-        except KeyboardInterrupt:
-            return 0
+    """The collection loop with every pass in this process, as `subbench watch --once` runs it."""
+    return loop(
+        [target.provider for target in targets],
+        run_pass=in_process_pass(db, targets=targets, runner=runner, emit=emit),
+        interval_seconds=interval_seconds, debounce_seconds=debounce_seconds,
+        reconcile_seconds=reconcile_seconds, once=once, emit=emit,
+    )

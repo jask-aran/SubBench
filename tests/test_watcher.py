@@ -96,14 +96,3 @@ def test_watch_flushes_each_line_by_default(monkeypatch) -> None:
         watch(object(), targets=[WatchTarget("claude")], runner="native", interval_seconds=60, once=True)
     assert pipe.getvalue().rstrip().endswith("claude ok")
     assert Pipe.flushes >= 1
-
-
-def test_a_derivation_leaves_no_pair_cache_behind(monkeypatch):
-    # The caches held up to 768 MB between refreshes, which are half an hour apart.
-    from subbench import regression
-    from subbench import watcher as module
-
-    monkeypatch.delenv("SUBBENCH_PUSH_URL", raising=False)
-    monkeypatch.setattr(module, "build_reports", lambda _db: regression._CACHE.put("window", object(), 1024))
-    module.refresh_if_due(None, last_refreshed=0.0, now=1.0, emit=lambda _m: None)
-    assert not regression._CACHE.items and regression._CACHE.size == 0

@@ -100,6 +100,11 @@ reads the new log lines and the quota meters. A full reconciliation runs every 6
 even if no file changed. The reconciliation recovers missed file events. It also recovers
 usage that occurred while SubBench was off.
 
+Between collections only the watcher is in memory, at about 15 MB. Each collection runs in
+a worker process that exits when it is done. The worker keeps its place in the logs in
+`subbench.sqlite3.reader-cache`, beside the database. You can delete that file. The next
+collection then reads all the logs again.
+
 ```bash
 subbench watch --interval 1       # metadata scan period, in seconds
 subbench watch --debounce 10      # wait time after the last log write

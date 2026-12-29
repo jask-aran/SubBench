@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
-import os
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from .discovery import auth_file, registry_file
 
 
 @dataclass(frozen=True)
@@ -13,20 +14,6 @@ class Account:
     alias: str | None = None
     email: str | None = None
     plan: str | None = None
-
-
-def codex_home() -> Path:
-    raw = os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))
-    # CODEX_HOME may be a comma-separated list of homes; the active auth lives in the first.
-    return Path(raw.split(",")[0].strip()).expanduser()
-
-
-def auth_file() -> Path:
-    return codex_home() / "auth.json"
-
-
-def registry_file() -> Path:
-    return codex_home() / "accounts" / "registry.json"
 
 
 def claude_code_state() -> dict[str, Any]:

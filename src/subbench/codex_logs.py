@@ -36,14 +36,14 @@ from __future__ import annotations
 
 import io
 import json
-import os
 import re
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable, Iterator
 
-from .prices import Bucket, Prices, TieredBucket, codex_cost
+from .discovery import codex_rollouts, homes, plain_path
+from .prices import Prices, TieredBucket, codex_cost
 
 FALLBACK_MODEL = "gpt-5"
 AUTO_REVIEW = "codex-auto-review"
@@ -61,81 +61,6 @@ _TIER_RANK = ("standard", "ultrafast", "fast", "flex")
 
 
 # ---------------------------------------------------------------------------- files
-
-def homes() -> list[Path]:
-    raw = os.environ.get("CODEX_HOME")
-    if raw is not None:
-        return [Path(part.strip()).expanduser() for part in raw.split(",") if part.strip()]
-    return [Path.home() / ".codex"]
-
-
-@dataclass(frozen=True)
-class Source:
-    dir: Path
-    scope: Path
-
-
-def sources() -> list[Source]:
-    found: list[Source] = []
-    seen: set[Path] = set()
-    for home in homes():
-        usage = False
-        for name in ("sessions", "archived_sessions"):
-            path = home / name
-            if path.is_dir():
-                if path not in seen:
-                    seen.add(path)
-                    found.append(Source(path, home))
-                usage = True
-        if not usage and home not in seen:
-            seen.add(home)
-            found.append(Source(home, home))
-    return found
-
-
-def is_rollout(path: Path) -> bool:
-    name = path.name
-    return name.endswith(".jsonl") or name.endswith(".jsonl.zst")
-
-
-def plain_path(path: Path) -> Path:
-    return path.with_name(path.name[:-4]) if path.name.endswith(".jsonl.zst") else path
-
-
-def _collect(directory: Path) -> list[Path]:
-    files: list[Path] = []
-    for root, _dirs, names in os.walk(directory):
-        for name in names:
-            path = Path(root) / name
-            if is_rollout(path) and path.is_file():
-                files.append(path)
-    files.sort(key=lambda p: str(p))
-    seen: set[Path] = set()
-    kept = []
-    for path in files:  # x.jsonl sorts before x.jsonl.zst, so the plain copy wins
-        key = plain_path(path)
-        if key not in seen:
-            seen.add(key)
-            kept.append(path)
-    return kept
-
-
-def discover() -> list[tuple[Path, Path]]:
-    """(sessions dir, file) for every rollout to read, in ccusage's order and precedence."""
-    seen: set[tuple[Path, Path]] = set()
-    out: list[tuple[Path, Path]] = []
-    for source in sources():
-        for path in _collect(source.dir):
-            try:
-                relative = path.relative_to(source.dir)
-            except ValueError:
-                relative = path
-            key = (source.scope, plain_path(relative))
-            if key not in seen:
-                seen.add(key)
-                out.append((source.dir, path))
-    return out
-
 
 def _decompress(data: bytes) -> bytes:
     try:
@@ -705,7 +630,7 @@ class CodexReader:
         return found
 
     def events(self) -> list[Counted]:
-        files = discover()
+        files = codex_rollouts()
         paths = [path for _, path in files]
         for gone in set(self._files) - set(paths):
             self._files.pop(gone, None)

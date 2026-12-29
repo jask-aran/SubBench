@@ -83,8 +83,9 @@ systemctl --user restart subbench
 ```
 
 An editable installation points at the repository. It does not update a process that
-already runs. The watcher keeps the old modules in memory, and the page then shows old
-numbers with no warning.
+already runs. Each collection starts a new worker, which runs the code as it is in the
+repository at that moment, finished or not. The idle watcher (`idle.py`, `incremental.py`,
+`discovery.py`) keeps its old modules until the restart.
 
 ### 5. Delete the asset cache before you deploy a changed page
 
@@ -102,7 +103,10 @@ serve the old page. The deploy reports success.
 
 | Path | Contents |
 |---|---|
-| `src/subbench/watcher.py` | The file watcher and the collection loop. |
+| `src/subbench/idle.py` | The collection loop, and the small process that stays resident. Keep its imports few. |
+| `src/subbench/worker.py` | One collection pass in its own process, and the cache of what the log readers have read. |
+| `src/subbench/discovery.py` | Where the agents keep their logs and logins. |
+| `src/subbench/watcher.py` | What a collection pass does: usage, quota, the ccusage check, the refresh and push. |
 | `src/subbench/logs.py` | Reads Claude Code's logs (a port of ccusage 20's reader): the daily report, in ccusage's shape. |
 | `src/subbench/codex_logs.py` | Reads Codex rollouts (a port of ccusage 20's reader): forks, compactions, zstd, tiers. |
 | `src/subbench/prices.py` | ccusage's resolved price table (`data/prices.json`) and its Claude and Codex cost rules. |
