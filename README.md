@@ -121,7 +121,7 @@ The database keeps four layers apart:
    percent, the reset time and the window length.
 3. **Hourly usage.** Token counts, requests and cost per UTC hour and model, in
    `usage_hourly`, updated in place as an hour fills. A closed hour keeps the account that
-   was active when it was spent. The estimator does not read this yet: it still sums the
+   was active when it was spent, and keeps its figures when the agent deletes old logs. The estimator does not read this yet: it still sums the
    daily imports, so every figure stays comparable with the history recorded before. The
    hourly table is the finer evidence for edge-of-window attribution, and it stays local.
 4. **Inference.** Every estimate, derived from layers 1 and 2 and never treated as source

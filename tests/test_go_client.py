@@ -383,6 +383,12 @@ def test_a_pass_stores_and_sends_the_same(client, tmp_path, servers, seed):
     # A second pass finds the same report and confirms it.
     python, go = _once(client, tmp_path, env)
     assert go == python and "unchanged import" in go
+    # Half the logs are deleted, as Claude Code does after a month. The hours keep their totals.
+    logs = sorted((tmp_path / ".claude").rglob("*.jsonl"))
+    for path in logs[::2]:
+        path.unlink()
+    python, go = _once(client, tmp_path, env)
+    assert go == python
 
 
 CLAUDE_ANSWERS = [

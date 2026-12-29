@@ -302,6 +302,9 @@ func SaveHourly(db *DB, provider, account string, hours []usage.Hour) (int, erro
 	}
 	changed := slices.DeleteFunc(slices.Clone(hours), func(h usage.Hour) bool {
 		old, ok := known[[2]string{h.Hour, h.Model}]
+		if ok && h.Requests < old.Requests {
+			return true // its logs are being deleted: keep what was recorded
+		}
 		if !ok || math.Abs(old.Cost-h.Cost) > 1e-9 {
 			return false
 		}

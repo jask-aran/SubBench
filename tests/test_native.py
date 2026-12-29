@@ -429,3 +429,16 @@ def test_logs_are_read_a_line_at_a_time_and_a_partial_line_waits(tmp_path):
     # The end is the size seen before the read, so a line completed after it also waits.
     assert list(whole_lines(path, 10, size)) == []
     assert list(whole_lines(path, 10, path.stat().st_size)) == [(b"partial", 18)]
+
+
+def test_an_hour_keeps_its_figures_when_its_logs_are_deleted(tmp_path):
+    from subbench.store import HOURLY_FIELDS, connect, hourly, save_hourly
+
+    db = connect(tmp_path / "s.sqlite3")
+    def save(requests, cost):
+        return save_hourly(db, provider="claude", account_id=None, now="t", buckets={
+            ("2026-11-10T03:00:00+00:00", "claude-opus-5-5"): {**dict.fromkeys(HOURLY_FIELDS, 10), "requests": requests, "cost_usd": cost}})
+    assert save(5, 2.0) == 1
+    assert save(3, 1.2) == 0, "two of its requests are gone from the logs"
+    assert save(5, 1.0) == 1, "the same requests at a corrected price"
+    assert [(row["requests"], row["cost_usd"]) for row in hourly(db)] == [(5, 1.0)]
