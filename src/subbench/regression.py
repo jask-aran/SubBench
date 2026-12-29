@@ -733,6 +733,60 @@ def _marginal_from_arrays(found, used, *, marginal_span: float):
 _POOLS = kernels.ByteBudgetCache(256 * 1024 * 1024)
 
 
+@dataclass(frozen=True)
+class PeerPool:
+    """What one target asked of a set of peers, kept so the next target need not pool them.
+
+    The reference is the slope where the pool's running weight reaches half the peers' total.
+    That slope is the answer for every threshold above `above` and up to `up_to`, so a target
+    whose threshold lands there has its answer with no pair recomputed. The threshold
+    is summed in the series' order with the target's own weight in place, as the pool does,
+    so the stored answer is the computed one to the last bit.
+    """
+    totals: list[float]  # each peer's summed weight, in the series' order
+    above: float
+    up_to: float
+    slope: float
+
+    def reference(self, own_total: float, position: int) -> tuple[bool, float | None]:
+        """(whether this pool can answer, the reference)."""
+        threshold = (sum([*self.totals[:position], own_total, *self.totals[position:]]) - own_total) * 0.5
+        if threshold <= 0:
+            return True, None
+        return self.above < threshold <= self.up_to, self.slope
+
+
+def _pool_of(found: list[kernels.Pairs], totals: list[float], own_total: float, position: int) -> PeerPool | None:
+    """The peers' pool around the slope this target's threshold selects, or None at an edge."""
+    threshold = (sum([*totals[:position], own_total, *totals[position:]]) - own_total) * 0.5
+    if threshold <= 0:
+        return PeerPool(totals, 0.0, 0.0, 0.0)
+    slopes = kernels.np.concatenate([pairs.slope for pairs in found])
+    weights = kernels.np.concatenate([pairs.quota for pairs in found])
+    order = kernels.np.argsort(slopes, kind="stable")
+    cumulative = kernels.np.cumsum(weights[order])
+    at = int(kernels.np.searchsorted(cumulative, threshold, side="left"))
+    if at >= cumulative.size:
+        return None
+    return PeerPool(totals, float(cumulative[at - 1]) if at else 0.0, float(cumulative[at]), float(slopes[order[at]]))
+
+
+def _stored_reference(pool, target: SeriesKey, peer_print: str, *, store, version, min_quota_delta: float) -> float | None:
+    """_reference_for, asking the store before pooling. Only for sets of closed peers."""
+    position = next(index for index, member in enumerate(pool) if member[0] == target)
+    peers = [rows for index, (_key, rows) in enumerate(pool) if index != position]
+    own = _pair_arrays(pool[position][1], min_quota_delta=min_quota_delta)[0]
+    own_total = sum(own.quota.tolist())
+    saved = store.get_peers(target, version, peer_print)
+    if saved is None or not saved.reference(own_total, position)[0]:
+        found = [_pair_arrays(rows, min_quota_delta=min_quota_delta)[0] for rows in peers]
+        saved = _pool_of(found, [sum(pairs.quota.tolist()) for pairs in found], own_total, position)
+        if saved is None:
+            return _reference_for(pool, target, min_quota_delta=min_quota_delta)
+        store.put_peers(target, version, peer_print, saved)
+    return saved.reference(own_total, position)[1]
+
+
 def _reference_for(
     groups: list[tuple[SeriesKey, list[dict[str, Any]]]], target: SeriesKey, *, min_quota_delta: float,
 ) -> float | None:
@@ -799,9 +853,16 @@ def _estimate_in_series(
         if saved is not None and saved[0] == fingerprints[key] and saved[1] == peer_print:
             return saved[2]
     # The target in its place among its peers, in the series' own order.
+    peer_keys = {peer_key for peer_key, _ in peers}
     pool = [(member_key, member_rows) for member_key, member_rows in members
-            if member_key == key or any(member_key == peer_key for peer_key, _ in peers)]
-    reference = _reference_for(pool, key, min_quota_delta=min_quota_delta)
+            if member_key == key or member_key in peer_keys]
+    if store is not None and not _closed(key[4], now) and min_quota_delta == MIN_QUOTA_DELTA_PERCENT:
+        # Every closed window is an open window's peer, so the open windows of a series share
+        # one pool from one cycle to the next. Pooling it afresh was most of each refresh.
+        reference = _stored_reference(pool, key, peer_print, store=store, version=version,
+                                      min_quota_delta=min_quota_delta)
+    else:
+        reference = _reference_for(pool, key, min_quota_delta=min_quota_delta)
     estimate = _estimate_window(key, rows, reference, min_quota_delta=min_quota_delta, marginal_span=marginal_span)
     if store is not None and _closed(key[4], now):
         store.put(key, version, fingerprints[key], peer_print, estimate)

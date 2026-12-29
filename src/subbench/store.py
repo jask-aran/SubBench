@@ -150,6 +150,19 @@ CREATE TABLE IF NOT EXISTS window_estimates (
     computed_at       TEXT NOT NULL,
     PRIMARY KEY (provider, account_key, plan_key, window, reset_key, estimator_version)
 );
+-- The reference rate an open window takes from the closed windows of its series, with the
+-- peers it came from (regression.PeerPool). One row per series, replaced when a peer closes
+-- or changes. Losing it costs one slower refresh.
+CREATE TABLE IF NOT EXISTS peer_pools (
+    provider          TEXT NOT NULL,
+    account_key       TEXT NOT NULL,
+    plan_key          TEXT NOT NULL,
+    window            TEXT NOT NULL,
+    estimator_version TEXT NOT NULL,
+    peers             TEXT NOT NULL,
+    pool              TEXT NOT NULL,
+    PRIMARY KEY (provider, account_key, plan_key, window)
+);
 -- Spend per hour (UTC), per model, from the built-in log reader. One row per hour and
 -- model, updated in place as the hour fills, rather than a snapshot per import: an hour
 -- that has closed does not change again. account_id is the account active when the hour
@@ -1005,6 +1018,22 @@ class WindowEstimateStore:
         self.db = db
         self._loaded: dict[str, dict[tuple, tuple[str, str, Any]]] = {}
         self._pending: list[tuple] = []
+        self._pools: dict[tuple, tuple[str, str, Any]] | None = None
+        self._pending_pools: dict[tuple, tuple[str, str, Any]] = {}
+
+    def get_peers(self, key: tuple, version: str, peers: str):
+        if self._pools is None:
+            from .regression import PeerPool
+
+            self._pools = {
+                (row["provider"], row["account_key"], row["plan_key"], row["window"]): (
+                    row["estimator_version"], row["peers"], PeerPool(**json.loads(row["pool"])))
+                for row in self.db.execute("SELECT * FROM peer_pools")}
+        found = self._pools.get(self._key(key)[:4])
+        return found[2] if found is not None and found[:2] == (version, peers) else None
+
+    def put_peers(self, key: tuple, version: str, peers: str, pool) -> None:
+        self._pools[self._key(key)[:4]] = self._pending_pools[self._key(key)[:4]] = (version, peers, pool)
 
     @staticmethod
     def _key(key: tuple) -> tuple:
@@ -1034,6 +1063,16 @@ class WindowEstimateStore:
         self._pending.append((*self._key(key), version, evidence, peers, stored, imported_at()))
 
     def flush(self) -> None:
+        if self._pending_pools:
+            from dataclasses import asdict
+
+            with self.db:
+                self.db.executemany(
+                    "INSERT OR REPLACE INTO peer_pools (provider, account_key, plan_key, window, "
+                    "estimator_version, peers, pool) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    [(*key, version, peers, json.dumps(asdict(pool)))
+                     for key, (version, peers, pool) in self._pending_pools.items()])
+            self._pending_pools = {}
         if not self._pending:
             return
         with self.db:

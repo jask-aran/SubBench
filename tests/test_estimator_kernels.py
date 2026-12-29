@@ -138,3 +138,27 @@ def test_valid_pairs_keep_the_loop_order(seed=8):
         reference._valid_pairs(rows, min_quota_delta=2.0, reference_rate=150.0)
     assert regression._unobserved_intervals(rows, min_value_per_quota_point=0.01, reference_rate=150.0) == \
         reference._unobserved_intervals(rows, min_value_per_quota_point=0.01, reference_rate=150.0)
+
+
+@pytest.mark.parametrize("seed", [12, 13, 14, 15])
+def test_a_stored_peer_pool_gives_the_same_estimates_as_pooling_afresh(tmp_path, monkeypatch, seed):
+    from subbench.store import WindowEstimateStore, connect
+
+    db = connect(tmp_path / "db.sqlite3")
+    rng = random.Random(seed)
+    rows = _history(seed)
+    for row in rows:  # weights that do not sum exactly, so an order of summing would show
+        row["used_percent"] = row["used_percent"] * 0.997 + rng.random() * 0.01
+    pooled = []
+    original = regression._pool_of
+    monkeypatch.setattr(regression, "_pool_of", lambda *a: pooled.append(1) or original(*a))
+    # One day at a time, as the collector sees it: windows gain readings, close and become peers.
+    for day in range(6, 27):
+        now = datetime(2026, 8, 1, tzinfo=timezone.utc) + timedelta(days=day)
+        seen = [row for row in rows if row["observed_at"] < now.isoformat()]
+        for _ in range(2):
+            stored = [asdict(e) for e in regression.robust_estimates(seen, now=now, store=WindowEstimateStore(db))]
+        assert stored == [asdict(e) for e in regression.robust_estimates(seen, now=now)]
+    pooled.clear()
+    regression.robust_estimates(seen, now=now, store=WindowEstimateStore(db))
+    assert not pooled  # nothing closed since: no peer is pooled again
