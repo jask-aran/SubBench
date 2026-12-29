@@ -956,7 +956,8 @@ def save_hourly(db: sqlite3.Connection, *, provider: str, account_id: str | None
     """Write the hours whose figures changed. Returns how many rows were written.
 
     Only a changed hour is written, so an hour keeps the account it was spent on even after
-    another account becomes active.
+    another account becomes active. Agents delete old session logs, so an hour that now has
+    fewer requests than before has lost some of its evidence, and keeps what it had.
     """
     current = {
         (row["hour"], row["model"]): tuple(row[f] for f in HOURLY_FIELDS)
@@ -966,6 +967,8 @@ def save_hourly(db: sqlite3.Connection, *, provider: str, account_id: str | None
     for (hour, model), values in buckets.items():
         row = tuple(values[f] for f in HOURLY_FIELDS)
         old = current.get((hour, model))
+        if old is not None and values["requests"] < old[HOURLY_FIELDS.index("requests")]:
+            continue
         if old is None or any(abs(float(a) - float(b)) > 1e-9 for a, b in zip(old, row)):
             changed.append((provider, hour, model, account_id, *row, now))
     if changed:
