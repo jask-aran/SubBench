@@ -1,10 +1,10 @@
 # Contributing to SubBench
 
-Read the README first. It explains what SubBench measures and how the arithmetic works.
+Read [docs/how-it-works.md](docs/how-it-works.md) first. It explains what SubBench measures and how the arithmetic works.
 This file explains how to work on the code.
 
 This project uses ASD-STE100 Simplified Technical English for all prose. That includes
-this file, the README, commit messages and issues. It does not include the code.
+this file, the README, `docs/`, commit messages and issues. It does not include the code.
 
 ---
 
@@ -22,8 +22,7 @@ pytest -q
 The test suite must pass in less than 5 seconds. If it takes longer, a test does work that
 it must not do.
 
-To run the collectors on your own machine, refer to the "Installation" section of the
-README. You do not need a working collector to change the estimator. The tests use
+To run the collectors on your own machine, refer to the README. You do not need a working collector to change the estimator. The tests use
 synthetic evidence.
 
 ---
@@ -142,7 +141,7 @@ serve the old page. The deploy reports success.
 | `worker/index.js` | The Cloudflare Worker. Validation and storage only. |
 | `client/` | The Go client: the collector as one small program. It must give the Python client's output exactly. |
 | `src/subbench/frontier.py` | `subbench frontier`: weekly value against benchmark task cost. |
-| `web/` | The site: Vite, SolidJS, Conduit components v2 and Plotly. Refer to the README, section 4. |
+| `web/` | The site: Vite, SolidJS, Conduit components v2 and Plotly. Refer to `docs/how-it-works.md`, section 4. |
 | `scripts/dev-server.mjs` | Preview of the built site with demo, saved or live reports. |
 | `LLM-Pareto/` | The benchmark scrapers and the bundle export. Refer to its README. |
 
@@ -180,7 +179,7 @@ npx wrangler dev
 
 This uses a local D1 database. It does not touch the production data.
 
-To deploy, refer to the "Worker and the page" section of the README. You need access to the
+To deploy, refer to the "The Worker and the site" section of `docs/how-it-works.md`. You need access to the
 Cloudflare account.
 
 ---

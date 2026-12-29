@@ -379,8 +379,8 @@ uv run archive.py reset --yes
 
 ## Preview the web app
 
-From the SubBench root: `npm install`, then `npm run dev`. Refer to the SubBench
-README, section 4.
+From the SubBench root: `npm install`, then `npm run dev`. Refer to
+`docs/how-it-works.md` in the SubBench root, section 4.
 
 ## DeepSWE leaderboard
 
