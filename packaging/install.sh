@@ -23,11 +23,13 @@ check() { if [ -z "$2" ] || [ "$2" != "$(sha256 "$1")" ]; then echo "checksum mi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
+# Named once, so that a release published meanwhile cannot mix the files of two.
+if [ "$version" = latest ] && [ -z "${SUBBENCH_DOWNLOAD_BASE:-}${SUBBENCH_SOURCE:-}" ]; then
+  version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
+  version=${version##*/}
+fi
+
 if [ "$os" = darwin ] || [ "${SUBBENCH_FROM_SOURCE:-}" = 1 ]; then
-  if [ "$version" = latest ]; then
-    version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
-    version=${version##*/}
-  fi
   echo "Downloading the source of $version"
   curl -fsSL -o "$tmp/source.tar.gz" "${SUBBENCH_SOURCE:-https://github.com/$repo/archive/refs/tags/$version.tar.gz}"
   mkdir "$tmp/source"
@@ -49,8 +51,7 @@ if [ "$os" = darwin ] || [ "${SUBBENCH_FROM_SOURCE:-}" = 1 ]; then
   echo "Compiling, which takes a minute or two"
   (cd "$tmp/source/client" && HOME="${go_home:-$HOME}" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$tmp/$name" .)
 else
-  if [ "$version" = latest ]; then base="https://github.com/$repo/releases/latest/download"; else base="https://github.com/$repo/releases/download/$version"; fi
-  base="${SUBBENCH_DOWNLOAD_BASE:-$base}"
+  base="${SUBBENCH_DOWNLOAD_BASE:-https://github.com/$repo/releases/download/$version}"
   echo "Downloading $name"
   curl -fsSL -o "$tmp/$name" "$base/$name"
   curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"
