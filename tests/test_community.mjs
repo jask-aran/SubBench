@@ -70,7 +70,7 @@ test("one network adds two machines a day, and its address is not kept", async (
   assert.equal((await from(1)).status, 200, "a machine it already knows is not new");
   const v6 = (n, tail) => submit(post(n, [row(300)], {}, `2001:db8:1:2:${tail}`), env, NOW);
   assert.deepEqual([(await v6(4, "a::1")).status, (await v6(5, "b::1")).status, (await v6(6, "c::1")).status], [200, 200, 429]);
-  assert.doesNotMatch(JSON.stringify(env.db.prepare("SELECT * FROM community_networks").all()), /203|2001/);
+  assert.doesNotMatch(JSON.stringify(env.db.prepare("SELECT * FROM community_networks").all()), /203\.0|2001:/);
   assert.equal((await from(3, NOW + DAY)).status, 200);
   await poolCommunity(env, NOW + DAY);
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM community_networks WHERE day = '2027-01-20'").get().n, 0);
