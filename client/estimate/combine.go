@@ -567,20 +567,20 @@ func nnls(rows [][]float64, targets []float64, n int) ([]float64, float64) {
 	for i := range n {
 		ata[i] = make([]float64, n)
 		for j := range n {
-			ata[i][j] = product(func(r int) float64 { return rows[r][i] * rows[r][j] })
+			ata[i][j] = product(func(r int) float64 { return float64(rows[r][i] * rows[r][j]) })
 		}
-		atb[i] = product(func(r int) float64 { return rows[r][i] * targets[r] })
+		atb[i] = product(func(r int) float64 { return float64(rows[r][i] * targets[r]) })
 		any = any || ata[i][i] > 0
 	}
 	if !any {
 		return weights, math.Inf(1)
 	}
 	// Each weight has its own step, and convergence is judged in quota percent.
-	limit := 1e-10 * math.Sqrt(product(func(r int) float64 { return targets[r] * targets[r] }))
+	limit := 1e-10 * math.Sqrt(product(func(r int) float64 { return float64(targets[r] * targets[r]) }))
 	dot := func(row []float64) float64 {
 		var s py.Summer
 		for j := range n {
-			s.Add(row[j] * weights[j])
+			s.Add(float64(row[j] * weights[j]))
 		}
 		return s.Total()
 	}
