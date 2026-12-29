@@ -162,3 +162,22 @@ test("money groups thousands and keeps cents under 100", () => {
   assert.deepEqual([money(1559.4), money(128), money(48.08), money(Number.NaN)], ["$1,559", "$128", "$48.08", "—"]);
   assert.equal(ago(null), "never");
 });
+
+test("everyone's figures replace the owner's where enough machines report a plan", async () => {
+  const { withEveryone, summaryCards, headline } = await import("../web/src/lib/value.js");
+  const { planWeeklyValue } = await import("../web/src/lib/plans.js");
+  const own = (product, usd) => ({ provider: "claude", product, window: "weekly", estimate_usd: usd, lower_usd: usd, upper_usd: usd });
+  const history = { windows: [{ ...own("Claude Pro", 300), reset_key: new Date(Date.now() - 86400000).toISOString() }],
+    products: [own("Claude Pro", 300), own("Claude", 50)], products_open: [own("Claude Pro", 280)],
+    product_series: [{ ...own("Claude Pro", 290), period_start: "2027-01-04" }, { ...own("Claude Pro", 300), period_start: "2027-01-11" }] };
+  const community = { products: [{ ...own("Claude Pro", 420), machines: 9 }, { ...own("Claude Max 20X", 4000), machines: 6 }],
+    series: [{ ...own("Claude Pro", 410), week: "2027-01-11", machines: 9 }] };
+  const merged = withEveryone(history, community);
+  const cards = summaryCards(merged.products, merged.windows, merged.products_likely, merged.products_open);
+  const value = (name) => planWeeklyValue(name, headline(cards.find((card) => card.name === name)), merged.windows);
+  assert.deepEqual(value("Claude Pro"), { value: 420, kind: "everyone", machines: 9 });
+  assert.equal(value("Claude Max 20X").value, 4000);
+  assert.equal(value("Claude").value, 50);
+  assert.deepEqual(merged.product_series.map((row) => [row.period_start, row.estimate_usd]), [["2027-01-04", 290], ["2027-01-11", 410]]);
+  assert.equal(withEveryone(history, null), history);
+});

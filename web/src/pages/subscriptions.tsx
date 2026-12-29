@@ -44,8 +44,9 @@ const fiveHourText = (limit: any) => {
   if (limit.state === "range") return range(limit.row);
   return "—";
 };
+const counted = (row: any) => row.machines ? plural(row.machines, "machine") : `${plural(row.window_count, "window")} · ${plural(row.account_count, "account")}`;
 const fiveHourTitle = (limit: any) => {
-  if (limit?.state === "settled") return `${range(limit.row)} · ${plural(limit.row.window_count, "window")} · ${plural(limit.row.account_count, "account")}`;
+  if (limit?.state === "settled") return `${range(limit.row)} · ${counted(limit.row)}`;
   if (limit?.state === "range") return `${range(limit.row)} · not yet settled`;
   return "No settled 5-hour limit yet";
 };
@@ -127,11 +128,10 @@ function Subscriptions() {
     const chart = valueLines(names.map((name) => ({
       name, colour: colours().get(name) ?? "var(--series-1)",
       points: pts.filter((row: any) => row.product === name).map((row: any) => ({ x: row.completed_ms, y: row.estimate_usd,
-        tip: hoverHTML(name, [["Period", shortDate(row.completed_at)], ["Value", money(row.estimate_usd)], ["Pooled", `${plural(row.window_count, "window")} · ${plural(row.account_count, "account")}`]]) })),
+        tip: hoverHTML(name, [["Period", shortDate(row.completed_at)], ["Value", money(row.estimate_usd)], ["Pooled", counted(row)]]) })),
       open: null,
     })), { height: 260 });
-    const count = pts.reduce((sum: number, row: any) => sum + (row.window_count || 1), 0);
-    return { chart, names, note: `${plural(count, "confirmed window")} over ${plural(pts.length, "point")}` };
+    return { chart, names };
   });
   const weekly = lines("weekly");
   const five = lines("five_hour");
@@ -189,6 +189,7 @@ function Subscriptions() {
                   <span title="Typical weekly API-equivalent value divided by the weekly share of this plan's price">
                     <b>{item.plan.multiple!.toFixed(1)}×</b> its price</span>
                 </Show>
+                <Show when={item.plan.machines}>{(n) => <span title="The median of every machine that shares its figures"> · {n()} machines</span>}</Show>
               </div>
               <div class="sb-plan-summary-limits">
                 <span class="sb-plan-summary-fact" title={fiveHourTitle(item.fiveHour)}><span class="sb-plan-fact-label">5-hour</span> <b>{fiveHourText(item.fiveHour)}</b></span>

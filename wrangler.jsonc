@@ -31,9 +31,15 @@
 
   // Prune usage rows once a window is long settled. Entitlement snapshots are never
   // pruned: they are small, and an unsampled moment cannot be recovered.
-  "triggers": { "crons": ["0 4 * * *", "*/10 * * * *"] },
+  "triggers": { "crons": ["0 4 * * *", "*/10 * * * *", "30 */6 * * *"] },
 
-  "vars": { "USAGE_RETENTION_DAYS": "90" },
+  // The machines whose full report the site serves, by the id `subbench share` prints: a hash of
+  // the machine's own key, so it is no secret.
+  "vars": { "USAGE_RETENTION_DAYS": "90", "OWNER_MACHINES": "613c577a642271d51823a1a01befeca4" },
 
-  "observability": { "enabled": true }
+  // How often one address may submit. Cloudflare counts it; the address is not stored.
+  "ratelimits": [{ "name": "SUBMIT_LIMIT", "namespace_id": "4101", "simple": { "limit": 6, "period": 60 } }],
+
+  // Errors and console output only. An invocation log would keep each caller's address.
+  "observability": { "enabled": true, "logs": { "enabled": true, "invocation_logs": false } }
 }

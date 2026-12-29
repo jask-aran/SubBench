@@ -530,7 +530,7 @@ def test_doctor_on_a_new_machine(client, tmp_path, servers):
     assert code == 1 and "no usable login" in text
     _login(tmp_path)
     code, text = doctor(env)
-    assert code == 0 and "claude login   signed in" in text and "not configured" in text
+    assert code == 0 and "claude login   signed in" in text and "sharing        off" in text
     # The token is asked for, and does not appear in what is printed.
     for key, value in (("SUBBENCH_PUSH_URL", servers.url + "/ingest"), ("SUBBENCH_PUSH_TOKEN", "push-token")):
         done = subprocess.run([client, "config", "set", key], env=env, input=value + "\n", capture_output=True, text=True)
@@ -556,3 +556,55 @@ def test_reports_are_handed_to_the_python_client(client, tmp_path):
     (tools / "subbench-reports").chmod(0o755)
     assert _out([client, "--database", "x.db", "values", "--json"], env) == "--database x.db values --json\n"
     assert _out([client, "sync", "reset", "--yes"], env) == "sync reset --yes\n"
+
+
+def test_a_machine_shares_weekly_dollars_and_nothing_else(client, tmp_path, servers, monkeypatch):
+    monkeypatch.setattr(sys.modules[__name__], "START", datetime.now(timezone.utc) - timedelta(days=26))
+    path = tmp_path / "go.db"
+    db = store.connect(path)
+    _history(db, 1, 25)
+    db.close()
+    _login(tmp_path)
+    env = _env(tmp_path, SUBBENCH_SITE=servers.url, **{k: v for k, v in _meters(servers).items() if "PUSH" not in k})
+
+    def once():
+        return _out([client, "--database", path, "watch", "--once"], env)
+
+    assert "weekly figure(s)" in once()
+    (sent,) = servers.pushed
+    assert set(sent) == {"schema_version", "estimates"} and sent["estimates"]
+    for row in sent["estimates"]:
+        assert set(row) == {"provider", "plan", "window", "week", "estimate_usd", "windows"}
+    assert "a-1" not in json.dumps(sent) and "account" not in json.dumps(sent)
+    assert json.dumps(sent) in _out([client, "--database", path, "share"], env)
+    if node := shutil.which("node"):  # every row is one the site takes
+        script = f"import {{usable}} from {str(ROOT / 'worker/community.js')!r}; console.log(usable({json.dumps(sent)}, Date.now()).length)"
+        assert int(_out([node, "--input-type=module", "-e", script], env)) == len(sent["estimates"])
+    key = tmp_path / ".config" / "subbench" / "machine.key"
+    assert key.stat().st_mode & 0o777 == 0o600
+    assert servers.logins[-1] == ("/submit", f"Bearer {key.read_text().strip()}")
+
+    once()
+    assert len(servers.pushed) == 1, "once a day"
+    _out([client, "share", "off"], env)
+    assert servers.pushed[-1] == {"schema_version": 1, "estimates": []}
+    once()
+    assert len(servers.pushed) == 2, "off, and the figures are gone from the site"
+    assert "Sharing is off" in _out([client, "privacy"], env)
+    _out([client, "--database", path, "share", "on"], env)
+    servers.answers["/submit"] = (503, b"full")
+    assert "share failed: HTTP Error 503" in once()
+    once()
+    assert len(servers.pushed) == 3, "a refusal waits for tomorrow"
+
+
+def test_an_owner_needs_no_token(client, tmp_path, servers):
+    _login(tmp_path)
+    env = _env(tmp_path, SUBBENCH_SITE=servers.url, **_meters(servers))
+    env.pop("SUBBENCH_PUSH_TOKEN")
+    assert "push: pushed" in _out([client, "watch", "--once"], env)
+    key = (tmp_path / ".config" / "subbench" / "machine.key").read_text().strip()
+    assert ("/ingest", f"Bearer {key}") in servers.logins
+    # The Python client, while it is the fallback, is let in by the same key.
+    (tmp_path / ".config" / "subbench" / "push.env").write_text("X=1\n")
+    assert _out([sys.executable, "-c", "from subbench import config; import os; config.load(); print(os.environ['SUBBENCH_PUSH_TOKEN'])"], env).strip() == key

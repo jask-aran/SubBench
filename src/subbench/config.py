@@ -62,6 +62,10 @@ def load(path: Path | None = None) -> dict[str, str]:
         if key not in os.environ:
             os.environ[key] = value
             applied[key] = value
+    # The Go collector made this machine's key; the site knows the machine by it.
+    machine = target.parent / "machine.key"
+    if os.environ.get("SUBBENCH_PUSH_URL") and "SUBBENCH_PUSH_TOKEN" not in os.environ and machine.exists():
+        os.environ["SUBBENCH_PUSH_TOKEN"] = machine.read_text().strip()
     return applied
 
 

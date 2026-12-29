@@ -46,6 +46,31 @@ export function visibleEstimates(history, now = Date.now()) {
     .sort((a, b) => a.completed_ms - b.completed_ms);
 }
 
+// The owner's report with everyone's figures in place of the owner's, wherever enough machines
+// report a plan (worker/community.js). `machines` on a row says it is everyone's.
+export function withEveryone(history, community) {
+  if (!community?.products?.length) return history;
+  const id = (row) => `${product(row)} ${row.window}`;
+  const theirs = new Set(community.products.map(id));
+  const rest = (rows) => (rows || []).filter((row) => !theirs.has(id(row)));
+  const week = (row) => ({ ...row, period_start: row.week });
+  const known = new Set((community.series || []).filter((row) => theirs.has(id(row))).map((row) => `${id(row)} ${row.week}`));
+  const monday = (date) => {
+    const at = new Date(date);
+    return new Date(at - ((at.getUTCDay() + 6) % 7) * 86400000).toISOString().slice(0, 10);
+  };
+  return {
+    ...history,
+    products: [...rest(history?.products), ...community.products],
+    products_likely: rest(history?.products_likely),
+    products_open: rest(history?.products_open),
+    product_series: [
+      ...(history?.product_series || []).filter((row) => !known.has(`${id(row)} ${monday(row.period_start)}`)),
+      ...community.series.filter((row) => theirs.has(id(row))).map(week),
+    ],
+  };
+}
+
 // Trend points arrive already pooled per product and period, so a chart plots what a
 // product is worth rather than what one account measured.
 export function trendPoints(series) {

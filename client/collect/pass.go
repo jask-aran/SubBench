@@ -388,8 +388,20 @@ func (p *Pass) Refresh() {
 		p.say("derive failed: %v", err)
 		return
 	}
-	endpoint, token := os.Getenv("SUBBENCH_PUSH_URL"), os.Getenv("SUBBENCH_PUSH_TOKEN")
-	if endpoint == "" || token == "" {
+	if Sharing() {
+		if message, err := Share(p.DB, reports.Get("history").(*py.Dict)); err != nil {
+			p.say("share failed: %v", err)
+		} else if message != "" {
+			p.say("%s", message)
+		}
+	}
+	if !Owner() {
+		return
+	}
+	endpoint := os.Getenv("SUBBENCH_PUSH_URL")
+	token, err := PushToken()
+	if err != nil {
+		p.say("push failed: %v", err)
 		return
 	}
 	result, err := Push(p.DB, endpoint, token, reports)

@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	Version = "0.4.0"
+	Version = "0.5.0"
 	// Cloudflare refuses a default client name, so the push names itself in full.
 	pushAgent = "subbench/" + Version + " (+https://github.com/jask-aran/SubBench)"
 )
@@ -31,7 +31,7 @@ var Hosts = [][2]string{
 	{"api.anthropic.com", "your Claude login, to read the Claude quota meter and plan"},
 	{"chatgpt.com", "your Codex login, to read the Codex quota meter and plan"},
 	{"raw.githubusercontent.com", "nothing: downloads the public API price table"},
-	{"subbench.jask-aran.com", "nothing: downloads the public benchmark bundle (`subbench frontier` only)"},
+	{"subbench.jask-aran.com", "what each plan delivered here per week, in dollars; `subbench share` prints it and `subbench share off` stops it"},
 }
 
 var credentialHost = map[string]string{"claude": "api.anthropic.com", "codex": "chatgpt.com"}

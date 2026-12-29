@@ -5,7 +5,8 @@
 #
 # It downloads one file for this OS and architecture, checks its SHA-256 against the
 # release's SHA256SUMS, puts it in ~/.local/bin, and runs `subbench service install`.
-# Set SUBBENCH_NO_SERVICE=1 to skip the last step. Nothing else is installed or changed.
+# Set SUBBENCH_NO_SERVICE=1 to skip the last step, or SUBBENCH_SHARE=off to share nothing.
+# Nothing else is installed or changed.
 set -eu
 repo="jask-aran/SubBench"
 version="${SUBBENCH_VERSION:-latest}"
@@ -33,9 +34,16 @@ install -m 0755 "$tmp/$name" "$bin_dir/.subbench.new"
 mv -f "$bin_dir/.subbench.new" "$bin_dir/subbench"
 echo "Installed $bin_dir/subbench ($("$bin_dir/subbench" version))"
 case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "Add $bin_dir to your PATH to run \`subbench\` directly." ;; esac
+if [ "${SUBBENCH_SHARE:-}" = off ]; then
+  "$bin_dir/subbench" config set SUBBENCH_SHARE off >/dev/null
+  echo "Sharing is off: nothing about your usage leaves this machine."
+else
+  echo
+  echo "Once a day this machine shares what each of your plans delivered per week, in dollars, with"
+  echo "https://subbench.jask-aran.com. No account, name, prompt or model is sent."
+  echo "  subbench share       shows exactly what is sent"
+  echo "  subbench share off   stops it, and deletes it from the site"
+  echo
+fi
 if [ "${SUBBENCH_NO_SERVICE:-}" != 1 ]; then "$bin_dir/subbench" service install; fi
-echo "Next: \`subbench doctor\` shows what this machine can measure. To send the results to a site:"
-echo "  subbench config set SUBBENCH_PUSH_URL https://subbench.jask-aran.com/ingest"
-echo "  subbench config set SUBBENCH_PUSH_TOKEN     (asks for the token)"
-echo "  subbench service install                    (restarts, to apply it)"
-echo "\`subbench privacy\` shows everything it reads, keeps and sends, and every request it has made."
+echo "\`subbench doctor\` shows what this machine can measure."

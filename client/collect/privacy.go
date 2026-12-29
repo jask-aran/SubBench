@@ -40,14 +40,19 @@ func Statement() string {
 		}
 	}
 	if host != "" {
-		b.WriteString("  " + host + ": what `subbench privacy preview` prints: quota readings and derived values, account ids hashed\n")
-	} else {
-		b.WriteString("  (no push endpoint configured: nothing is sent anywhere but the providers' own meters)\n")
+		b.WriteString("  " + host + ": this machine's full report, because SUBBENCH_PUSH_URL is set\n")
+		list("A full report sends:", "a random collector id (not derived from the machine or the account)",
+			"quota readings: provider, plan, window, percent used, reset time, hashed account id",
+			"derived values: API-equivalent dollars per window, pooled per product",
+			"the model mix per window: model names and token totals")
 	}
-	list("A push sends:", "a random collector id (not derived from the machine or the account)",
-		"quota readings: provider, plan, window, percent used, reset time, hashed account id",
-		"derived values: API-equivalent dollars per window, pooled per product",
-		"the model mix per window: model names and token totals")
+	if Sharing() {
+		list("Shared, at most once a day:", "per plan and week: the provider, the plan, the limit, the week, the dollars one full limit delivered, and how many windows that is from",
+			"a random key this machine made for itself, so that nobody else can change its figures; the site keeps only a hash of it",
+			"`subbench share` prints exactly what is sent. `subbench share off` stops it and deletes it from the site")
+	} else {
+		b.WriteString("\nSharing is off: nothing about your usage leaves this machine.\n")
+	}
 	list("Never sent:", "prompts, replies, code, file paths, project names or any log text",
 		"email addresses, names or the provider's account ids",
 		"your Claude or Codex login (each goes only to its own provider, to read the meter)")

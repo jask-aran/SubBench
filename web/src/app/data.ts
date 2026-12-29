@@ -5,7 +5,7 @@ import { indexBundle, matchModel, familyColor } from "../lib/frontier.js";
 // @ts-ignore
 import { planPrice } from "../lib/plans.js";
 // @ts-ignore
-import { summaryCards, headline, modelTotals, freshness } from "../lib/value.js";
+import { summaryCards, headline, modelTotals, freshness, withEveryone } from "../lib/value.js";
 
 /*
  * Loading shared by the pages. The benchmark bundle is a static file built into the site; the subscription reports
@@ -33,10 +33,10 @@ export const loadFrontier = () => (frontier ??= loadJSON("/data/frontier.json", 
 
 export type Reports = { history: any | null; models: any | null; current: any | null; error: string | null };
 export async function loadReports(): Promise<Reports> {
-  const [history, models, current] = await Promise.allSettled([loadJSON("/api/history"), loadJSON("/api/models"), loadJSON("/api/current")]);
+  const [history, models, current, community] = await Promise.allSettled([loadJSON("/api/history"), loadJSON("/api/models"), loadJSON("/api/current"), loadJSON("/api/community")]);
   const value = (r: PromiseSettledResult<any>) => (r.status === "fulfilled" ? r.value : null);
   return {
-    history: value(history), models: value(models), current: value(current),
+    history: withEveryone(value(history), value(community)), models: value(models), current: value(current),
     error: history.status === "rejected" ? String((history.reason as Error)?.message ?? history.reason) : null,
   };
 }

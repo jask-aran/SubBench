@@ -13,6 +13,7 @@
  * only thing standing between a malformed push and every estimate derived from that
  * window afterwards.
  */
+import { bearer, community, machineId, poolCommunity, submit } from "./community.js";
 import { poolHistory, poolInput } from "./pooling.js";
 
 const SCHEMA_VERSION = 1;
@@ -265,11 +266,17 @@ function parse(payload) {
   };
 }
 
+// The owner's machines send full reports, which the site serves as they are. Each is known by
+// the hash of its own key (OWNER_MACHINES), so there is no secret to hand out or to store here.
+async function fromOwner(request, env) {
+  const token = env.SUBBENCH_INGEST_TOKEN;
+  if (token && request.headers.get("authorization") === `Bearer ${token}`) return true;
+  const key = bearer(request);
+  return key !== null && (env.OWNER_MACHINES ?? "").split(",").includes(await machineId(key));
+}
+
 async function ingest(request, env) {
-  const expected = env.SUBBENCH_INGEST_TOKEN;
-  if (!expected || request.headers.get("authorization") !== `Bearer ${expected}`) {
-    return json({ error: "unauthorized" }, 401);
-  }
+  if (!(await fromOwner(request, env))) return json({ error: "unauthorized" }, 401);
 
   let payload;
   let body;
@@ -465,6 +472,7 @@ export default {
     const path = new URL(request.url).pathname.replace(/\/$/, "") || "/";
 
     if (request.method === "POST" && path === "/ingest") return ingest(request, env);
+    if (request.method === "POST" && path === "/submit") return submit(request, env);
     if (request.method !== "GET") return json({ error: "method not allowed" }, 405);
 
     try {
@@ -473,6 +481,7 @@ export default {
       if (path === "/api/series") return await report(env, "series");
       if (path === "/api/models") return await report(env, "models");
       if (path === "/api/weights") return await report(env, "weights");
+      if (path === "/api/community") return await community(env);
       if (path === "/api/health") return await health(env);
     } catch (error) {
       // A read failure must not render a stale number as current.
@@ -484,6 +493,7 @@ export default {
 
   async scheduled(event, env) {
     if (event.cron === "*/10 * * * *") return poolIfDirty(env);
+    if (event.cron === "30 */6 * * *") return poolCommunity(env);
     if (event.cron !== "0 4 * * *") return;
     // Usage rows are prunable once their window is long settled; entitlement snapshots
     // never are, because an unsampled moment cannot be recovered.

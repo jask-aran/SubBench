@@ -30,7 +30,7 @@ const help = `subbench measures what coding-agent subscriptions deliver, from th
   subbench watch [--provider all|claude|codex] [--once]   collect continuously, or once
   subbench service install|uninstall|status|logs          run the collector at login
   subbench config path|show|set KEY [VALUE]|unset KEY     the configuration file; without VALUE, set asks for it
-  subbench sync push|status                               send what the site has not acknowledged
+  subbench share [on|off]                                 what this machine shares; off also deletes it from the site
   subbench doctor                                         what this machine can measure and send
   subbench privacy [log|preview]                          what is read, kept and sent
   subbench version
@@ -99,6 +99,8 @@ func run(args []string) error {
 			}
 			return err
 		})
+	case "share":
+		return share(sub, open)
 	case "sync":
 		if sub == "reset" {
 			return reports(all)
@@ -220,9 +222,13 @@ func config(sub string, args []string) error {
 func sync(db *store.DB, sub string) error {
 	switch sub {
 	case "push":
-		endpoint, token := os.Getenv("SUBBENCH_PUSH_URL"), os.Getenv("SUBBENCH_PUSH_TOKEN")
-		if endpoint == "" || token == "" {
-			return fmt.Errorf("no endpoint configured. Set SUBBENCH_PUSH_URL and SUBBENCH_PUSH_TOKEN in %s", collect.ConfigPath())
+		endpoint := os.Getenv("SUBBENCH_PUSH_URL")
+		if endpoint == "" {
+			return errors.New("this machine sends no full report. `subbench share` shows what it shares")
+		}
+		token, err := collect.PushToken()
+		if err != nil {
+			return err
 		}
 		result, err := collect.Push(db, endpoint, token, nil)
 		if err != nil {
@@ -239,6 +245,45 @@ func sync(db *store.DB, sub string) error {
 		return err
 	}
 	return errors.New("usage: subbench sync push|status|reset")
+}
+
+func share(sub string, open func(func(*store.DB) error) error) error {
+	switch sub {
+	case "on":
+		if err := collect.WriteConfig("SUBBENCH_SHARE", nil); err != nil {
+			return err
+		}
+		fmt.Println("Sharing is on. `subbench share` shows what is sent.")
+		return open(collect.ShareAgain)
+	case "off":
+		if err := collect.StopSharing(); err != nil {
+			return err
+		}
+		fmt.Println("Sharing is off, and the site has deleted what this machine sent.")
+		return nil
+	case "":
+		id, err := collect.MachineID()
+		if err != nil {
+			return err
+		}
+		if collect.Owner() {
+			fmt.Printf("SUBBENCH_PUSH_URL is set, so this machine also sends its full report to %s (`subbench privacy preview`).\n", collect.PushHost())
+		}
+		if !collect.Sharing() {
+			fmt.Println("Sharing is off. `subbench share on` starts it.")
+			return nil
+		}
+		return open(func(db *store.DB) error {
+			reports, err := estimate.Reports(db)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Shared at most once a day, as machine %s:\n%s\n", id,
+				py.Dumps(collect.Shared(reports.Get("history").(*py.Dict)), py.Style{}))
+			return nil
+		})
+	}
+	return errors.New("usage: subbench share [on|off]")
 }
 
 func privacy(sub string, open func(func(*store.DB) error) error) error {
@@ -258,8 +303,7 @@ func privacy(sub string, open func(func(*store.DB) error) error) error {
 	case "preview":
 		endpoint := os.Getenv("SUBBENCH_PUSH_URL")
 		if endpoint == "" {
-			fmt.Println("No push endpoint is configured, so nothing would be sent.")
-			return nil
+			return share("", open)
 		}
 		return open(func(db *store.DB) error {
 			payload, err := collect.Preview(db, endpoint)

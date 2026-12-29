@@ -74,6 +74,8 @@ export function typicalWeeklyValue(windows = [], productName, now = Date.now()) 
 // completed weekly windows from the last 35 days, falling back to the card's settled
 // headline when no windows list was supplied, and only then to a live in-progress figure.
 export function planWeeklyValue(name, headline, windows = [], now = Date.now()) {
+  // Everyone's median is already over the recent weeks.
+  if (headline?.row?.machines) return { value: Number(headline.value), kind: "everyone", machines: headline.row.machines };
   const typical = typicalWeeklyValue(windows, name, now);
   if (typical) return { value: typical.value, kind: "typical", window_count: typical.window_count };
   if (headline?.kind === "settled" && Number(headline.value) > 0) {

@@ -83,7 +83,7 @@ function pyTitle(value) {
   }).join("");
 }
 
-function productLabel(provider, plan) {
+export function productLabel(provider, plan) {
   const name = new Map([["codex", "ChatGPT"], ["claude", "Claude"]]).get(provider)
     ?? pyTitle(provider.replaceAll("_", " "));
   if (plan && plan.includes("+")) {

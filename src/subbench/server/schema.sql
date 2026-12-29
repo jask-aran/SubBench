@@ -106,3 +106,51 @@ CREATE TABLE IF NOT EXISTS pool_state (
     revision  INTEGER NOT NULL DEFAULT 0,
     pooled_at TEXT
 );
+
+-- Everyone's measurements (worker/community.js). A machine is a hash of a random key it made; days,
+-- not times, are kept, and a machine silent for five weeks is deleted.
+CREATE TABLE IF NOT EXISTS community_machines (
+    machine   TEXT PRIMARY KEY,
+    first_day TEXT NOT NULL,
+    last_day  TEXT NOT NULL,
+    sent      INTEGER NOT NULL   -- submissions on last_day
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS community_estimates (
+    machine      TEXT NOT NULL,
+    provider     TEXT NOT NULL,
+    plan         TEXT NOT NULL,
+    window       TEXT NOT NULL,
+    week         TEXT NOT NULL,  -- its Monday
+    estimate_usd REAL NOT NULL,
+    windows      INTEGER NOT NULL,
+    PRIMARY KEY (machine, provider, plan, window, week)
+) WITHOUT ROWID;
+
+-- What each day has added, so that the public cannot use up the account's daily writes.
+CREATE TABLE IF NOT EXISTS community_days (
+    day      TEXT PRIMARY KEY,
+    machines INTEGER NOT NULL,
+    rows     INTEGER NOT NULL,
+    salt     TEXT NOT NULL
+) WITHOUT ROWID;
+
+-- New machines per network today. The network is a hash with that day's salt, and both are
+-- deleted when the day is over.
+CREATE TABLE IF NOT EXISTS community_networks (
+    day      TEXT NOT NULL,
+    network  TEXT NOT NULL,
+    machines INTEGER NOT NULL,
+    PRIMARY KEY (day, network)
+) WITHOUT ROWID;
+
+-- Each week's median, kept for the chart after the machines' own rows are deleted.
+CREATE TABLE IF NOT EXISTS community_weeks (
+    provider     TEXT NOT NULL,
+    plan         TEXT NOT NULL,
+    window       TEXT NOT NULL,
+    week         TEXT NOT NULL,
+    machines     INTEGER NOT NULL,
+    estimate_usd REAL NOT NULL,
+    PRIMARY KEY (provider, plan, window, week)
+) WITHOUT ROWID;

@@ -134,6 +134,8 @@ export function demoReports(now = Date.now()) {
                                           long_window: "weekly", ratio: s.ratio, per_long_window: 1 / s.ratio })),
       generated_at: generated,
     },
+    community: { products: products.filter((p) => p.product === PRODUCTS[0].product).map((p) => ({ ...p, machines: 14 })),
+                 series: [], machines: 21, needed: 5, generated_at: generated },
     weights: { providers: [], generated_at: generated },
     series: { settled: [], ratios: [], generated_at: generated },
     health: { schema_version: 1, demo: true, now: iso(now), entitlement_rows: 48213, agents: 2,

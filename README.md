@@ -4,12 +4,16 @@ SubBench measures the API-equivalent value of a coding-agent subscription. It jo
 token usage that Codex CLI, Claude Code and OpenCode's OpenAI provider record on this
 machine with the quota movement that the provider reports for the same period.
 
-The collector is one 13 MB program that uses about 8 MB of memory while it waits. It needs
-no Python, Node, ccusage or Codex installation:
+[subbench.jask-aran.com](https://subbench.jask-aran.com) shows what each plan delivers, as the
+median of every machine that shares its figures. To add yours, run this on Linux, macOS or WSL:
 
 ```bash
 curl -fsSL https://github.com/jask-aran/SubBench/releases/latest/download/install.sh | sh
 ```
+
+There is nothing to configure. The collector is one 13 MB program that uses about 8 MB of
+memory while it waits. Once a day it shares the dollars that each plan delivered per week, and
+nothing else. `subbench share` shows exactly what, and `subbench share off` stops it.
 
 SubBench does not estimate the internal cost of OpenAI or Anthropic. It answers one
 question:
@@ -223,28 +227,24 @@ subbench privacy preview    # the exact payload of the next push, not sent
   never stored, printed or sent.
 - **A closed list of hosts.** Every request goes through `subbench/net.py`. It refuses any
   host that is not `api.anthropic.com`, `chatgpt.com`, `raw.githubusercontent.com` (the
-  public price table), `subbench.jask-aran.com` (the public benchmark bundle, for
-  `subbench frontier` only) or the push endpoint you configured. It refuses plain HTTP. A
+  public price table), `subbench.jask-aran.com` (what is shared, below) or a push endpoint you configured. It refuses plain HTTP. A
   test fails if any other module imports a network client.
 - **Each login goes only to its own provider.** `net.py` refuses to send the Claude token
   anywhere but Anthropic, or the Codex token anywhere but ChatGPT.
 - **Every request is recorded** in `egress.jsonl` beside the database: time, host, path,
   purpose, bytes sent and received, status. Bodies and headers are not recorded.
-- **Nothing is sent unless you configure a push.** With a push, the server receives quota
-  readings, derived values and the model mix. Account ids are replaced by a one-way hash
-  before the payload is built (the same account hashes the same on every machine, so two
-  collectors still pool). Emails and names are never sent. Raw daily usage rows are sent
-  only with `SUBBENCH_PUSH_RAW_USAGE=1`.
-- **The collector hashes; the server checks what it can read.** A collector from this
-  version sends its reports gzipped, and the Worker stores and serves them without opening
-  them, to keep its CPU time low. For those reports the collector's hashing is the only
-  guard, and `tests/test_privacy.py` opens every gzipped report a push carries to check
-  it. The Worker still hashes any account id that arrives unhashed in an uncompressed
-  report or reading, so a collector from before 0.3.0 cannot store a raw id. With one
-  collector, the site serves its report, where every account id is hashed. With several,
-  it serves pooled figures and product names only, and no account id at all.
-  For ids a server already holds, `subbench privacy migration` prints SQL that rewrites them in
-  place (idempotent); run it with `npx wrangler d1 execute subbench --remote --file`.
+- **It shares one thing.** At most once a day: the provider, the plan, the limit, the week, the
+  dollars that one full limit delivered, and the number of windows. No account, email, name,
+  model, prompt, quota reading or time is sent. `SUBBENCH_SHARE=off` before the install command
+  shares nothing. `subbench share off` stops it later and deletes what the site has.
+- **The site knows a machine by a hash of a random key** that the machine made for itself, in
+  `~/.config/subbench/machine.key`. The site keeps the days of its first and last submission,
+  and deletes a machine that is silent for five weeks. It does not log addresses. For a new
+  machine it keeps a hash of the network address with a random salt, and deletes both after the
+  day is over. This limits how many machines one network can add.
+- **The site's owner sends more.** With `SUBBENCH_PUSH_URL` set, a machine also sends quota
+  readings, its full report and the model mix, with account ids hashed. The site takes this
+  only from the machines that `OWNER_MACHINES` in `wrangler.jsonc` lists.
 - **The binary is the source.** Each release is built from a tag by
   `.github/workflows/release.yml`, with a SHA-256 file and a signed build-provenance
   attestation. `gh attestation verify subbench-linux-x64 --repo jask-aran/SubBench` proves
@@ -465,35 +465,41 @@ are important only at the edges of a reset window.
 
 ## 3. How the data reaches subbench.jask-aran.com
 
-Put the endpoint and the token in `~/.config/subbench/push.env`, which the service reads
-through systemd and the command line reads directly:
+### Everyone's figures
 
-```
-SUBBENCH_PUSH_URL=https://subbench.jask-aran.com/ingest
-SUBBENCH_PUSH_TOKEN=...
-```
+Each machine sends its confirmed weekly figures to `/submit` (`client/collect/share.go`). Every
+six hours the Worker pools them (`worker/community.js`). The figure for a plan is the median of
+the machines, and its range is the middle half. A plan needs five machines. Until then, the
+site shows the owner's own figure.
+
+Nobody can prove what they send. A server cannot see which program a machine runs, and anyone
+can edit the logs that an unchanged program reads. Therefore the Worker compares the machines
+with each other:
+
+- Each machine has one vote, no matter how much it sends. A median ignores a minority of false
+  votes.
+- A vote counts seven days after the first submission. One network can add two machines a day.
+- In its first 30 days, a machine counts only if its figure is between half and double the
+  median of the established machines. The owner's machines are established from the start.
+
+An attacker who controls most of the machines for a month can still move a figure. A plan that
+no established machine measures has only the first two protections.
+
+The public can add at most 40,000 database rows a day. The Cloudflare Free plan stops at
+100,000 for the whole account, so a flood cannot stop the owner's own data. After that limit a
+collector tries again the next day.
+
+### The owner's report
+
+The model mix, the windows table and the checks come from the owner's machine, which sends its
+full report every 30 minutes:
 
 ```bash
+subbench config set SUBBENCH_PUSH_URL https://subbench.jask-aran.com/ingest
+subbench share          # prints the machine id to add to OWNER_MACHINES
 subbench sync push      # send now
 subbench sync status    # endpoint, agent identity, cursor, last error
 ```
-
-`subbench watch` pushes every 30 minutes on its own clock when these two variables exist.
-It sends nothing when there is no new evidence. A variable exported in the shell overrides
-the file, so a one-off endpoint needs no edit.
-
-Normal pushes are measurement-only. They send quota snapshots and the derived reports;
-raw usage rows stay in the local SQLite database. To send normalised usage rows for a
-deliberate multi-machine aggregation test, set the exact opt-in before pushing:
-
-```bash
-export SUBBENCH_PUSH_RAW_USAGE=1
-subbench sync push
-```
-
-The usage cursor, whole-import batching, retry behavior, and server idempotency apply only
-to this opt-in path. A normal push does not advance the raw-usage cursor. The local raw
-imports and rows are not deleted.
 
 The push runs separately from the collection. Therefore a slow server cannot delay a quota
 reading, and a failed push cannot fail a collection cycle. The local database stays the
@@ -611,7 +617,6 @@ of the development server cannot pass for a measurement.
 ```bash
 wrangler d1 create subbench
 wrangler d1 execute subbench --file src/subbench/server/schema.sql --remote
-wrangler secret put SUBBENCH_INGEST_TOKEN
 wrangler deploy
 ```
 
@@ -633,23 +638,17 @@ checks it against the release's `SHA256SUMS`, puts it in `~/.local/bin/subbench`
 macOS which runs `subbench watch` at login. `SUBBENCH_NO_SERVICE=1` skips the last step.
 
 ```bash
-subbench doctor              # are both logins and the logs readable
+subbench doctor              # are the logins and the logs readable, and what was shared
+subbench share               # exactly what is shared
 subbench service status
 subbench service logs
-subbench config set SUBBENCH_PUSH_URL https://subbench.jask-aran.com/ingest
-subbench config set SUBBENCH_PUSH_TOKEN     # asks for the token
-subbench privacy preview     # what that push would send
-subbench service install     # restart, to apply the configuration
 ```
 
 To update, run the install command again. It keeps the database and the configuration.
 
-**A second machine.** Each machine measures its own logs and sends its own results, and the
-site pools them. Use the same endpoint and token on each. Two machines that use one account
-at the same time share its quota, but each sees only its own spend. The estimator discards
-quota that moved without local spend, but it cannot see use that overlaps, and such a window
-is then valued too low. The model mix and the checks come from the machine with the most
-readings.
+Two machines that use one account at the same time share its quota, but each sees only its own
+spend. The estimator discards quota that moved without local spend, but it cannot see use that
+overlaps, and such a window is then valued too low.
 
 On Linux a user unit stops at logout. `loginctl enable-linger` keeps it running. WSL must
 have systemd enabled.
@@ -669,7 +668,7 @@ runs its commands too.
 
 ## Commands
 
-`watch`, `service`, `config`, `privacy`, `doctor`, `version`, `sync push` and `sync status`
+`watch`, `share`, `service`, `config`, `privacy`, `doctor`, `version`, `sync push` and `sync status`
 are in the collector. The others need `subbench-reports`.
 
 ```bash
@@ -690,9 +689,10 @@ subbench collect codex                   # one usage snapshot now
 subbench collect claude --print          # print the daily report instead of storing it
 subbench doctor                          # check the logins, the logs and the freshness
 
+subbench share [on|off]                  # what this machine shares; off also deletes it
 subbench service install                 # run the collector at login (systemd or launchd)
 subbench service status | logs | uninstall
-subbench config set KEY VALUE            # the configuration file (push endpoint and token)
+subbench config set KEY VALUE            # the configuration file (for example SUBBENCH_PUSH_URL)
 subbench config show                     # secrets masked
 subbench privacy                         # what is read, kept and sent
 subbench privacy log                     # every request made

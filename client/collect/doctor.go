@@ -52,8 +52,19 @@ func Doctor(db *store.DB) (string, bool, error) {
 	if !good {
 		line("error", "logins", "no usable login, so nothing can be measured")
 	}
-	if os.Getenv("SUBBENCH_PUSH_URL") == "" || os.Getenv("SUBBENCH_PUSH_TOKEN") == "" {
-		line("warn", "push", "not configured: set SUBBENCH_PUSH_URL and SUBBENCH_PUSH_TOKEN with `subbench config set`")
+	var last string
+	_ = db.QueryRow("SELECT value FROM meta WHERE key = ?", shareKey).Scan(&last) // none yet is fine
+	switch day, sent, _ := strings.Cut(last, " "); {
+	case !Sharing():
+		line("ok", "sharing", "off")
+	case last == "":
+		line("ok", "sharing", "on, nothing sent yet: the first confirmed figure takes a few hours to a day of use")
+	case sent == "refused":
+		line("warn", "sharing", "the site refused the figures on %s; `subbench privacy log` lists the requests", day)
+	default:
+		line("ok", "sharing", "last sent on %s", day)
+	}
+	if !Owner() {
 		return b.String(), good, nil
 	}
 	rows, err := query(db, "SELECT COALESCE(last_pushed_at, 'not yet') AS at, last_error FROM push_state WHERE endpoint = ?", os.Getenv("SUBBENCH_PUSH_URL"))
