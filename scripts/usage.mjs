@@ -37,7 +37,9 @@ for (const [name, count] of Object.entries(await used())) {
   console.log(`${name}: ${count.toLocaleString("en")} of ${LIMITS[name].toLocaleString("en")} (${(share * 100).toFixed(1)}%)`);
   if (share >= WARN) lines.push(`- **${name}** are at ${Math.round(share * 100)}% of the free daily limit.${share >= 1 ? " Cloudflare refuses them until 00:00 UTC." : ""}`);
 }
-const site = await fetch(`${SITE}/api/health`, { headers: { "user-agent": "subbench-usage-check" } }).then((response) => (response.ok ? response.json() : null)).catch(() => null);
+const answer = await fetch(`${SITE}/api/health`, { headers: { "user-agent": "subbench-usage-check" } }).catch((error) => ({ status: String(error.cause ?? error) }));
+console.log(`site status: ${answer.status}, cf-mitigated: ${answer.headers?.get("cf-mitigated")}`);
+const site = answer.ok ? await answer.json() : null;
 if (!site) lines.push(`- ${SITE} does not answer.`);
 else if (site.submissions_full) lines.push("- **Public submissions** have used their share of the database today, so collectors wait until tomorrow. `ROWS_PER_DAY` in `worker/community.js` is that share.");
 console.log(site ? `site answers${site.submissions_full ? ", submissions full for today" : ""}` : "site does not answer");
