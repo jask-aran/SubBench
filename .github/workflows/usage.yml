@@ -1,0 +1,22 @@
+name: Cloudflare usage
+
+# Opens an issue, which GitHub mails to the owner, when the account is near a daily limit.
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  usage:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/usage.mjs --issue
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 2158dea73d15111ed8386b254f69dbb2
+          GH_TOKEN: ${{ github.token }}
