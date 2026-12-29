@@ -467,8 +467,8 @@ are important only at the edges of a reset window.
 
 ### Everyone's figures
 
-Each machine sends its confirmed weekly figures to `/submit` (`client/collect/share.go`). Every
-six hours the Worker pools them (`worker/community.js`). The figure for a plan is the median of
+Each machine sends its confirmed weekly figures to `/submit` (`client/collect/share.go`). Once
+a day the Worker pools them (`worker/community.js`). The figure for a plan is the median of
 the machines, and its range is the middle half. A plan needs five machines. Until then, the
 site shows the owner's own figure.
 

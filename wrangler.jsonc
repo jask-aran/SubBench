@@ -31,7 +31,7 @@
 
   // Prune usage rows once a window is long settled. Entitlement snapshots are never
   // pruned: they are small, and an unsampled moment cannot be recovered.
-  "triggers": { "crons": ["0 4 * * *", "*/10 * * * *", "30 */6 * * *"] },
+  "triggers": { "crons": ["0 4 * * *", "*/10 * * * *", "30 4 * * *"] },
 
   // The machines whose full report the site serves, by the id `subbench share` prints: a hash of
   // the machine's own key, so it is no secret.

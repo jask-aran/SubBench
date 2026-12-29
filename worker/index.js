@@ -493,7 +493,7 @@ export default {
 
   async scheduled(event, env) {
     if (event.cron === "*/10 * * * *") return poolIfDirty(env);
-    if (event.cron === "30 */6 * * *") return poolCommunity(env);
+    if (event.cron === "30 4 * * *") return poolCommunity(env);
     if (event.cron !== "0 4 * * *") return;
     // Usage rows are prunable once their window is long settled; entitlement snapshots
     // never are, because an unsampled moment cannot be recovered.

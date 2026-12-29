@@ -159,7 +159,7 @@ const pool = (keys) => {
 };
 const PLAN = ["provider", "plan", "window"];
 
-/** Pool the measurements, a few times a day, and drop the machines that went silent. */
+/** Pool the measurements, once a day because each machine sends once a day, and drop the machines that went silent. */
 export async function poolCommunity(env, now = Date.now()) {
   const today = day(now), oldest = day(now - WEEKS * 7 * DAY);
   await env.DB.batch([
