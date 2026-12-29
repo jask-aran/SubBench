@@ -87,7 +87,21 @@ already runs. Each collection starts a new worker, which runs the code as it is 
 repository at that moment, finished or not. The idle watcher (`idle.py`, `incremental.py`,
 `discovery.py`) keeps its old modules until the restart.
 
-### 5. Delete the asset cache before you deploy a changed page
+### 5. Change both clients together
+
+`client/` is a Go port of the collector. `tests/test_go_client.py` runs both clients on the
+same logs, databases and servers, and requires the same output. It needs Go. After a change
+to the SQL in `store.py`, run `python client/export_sql.py`. After a change to the price
+tables, copy them to `client/usage/data`. To try more generated cases, set `SUBBENCH_GO_SEEDS`.
+
+```bash
+cd client && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o subbench .
+```
+
+Keep `CGO_ENABLED=0`. A dynamically linked program cannot give back its own pages, and the
+idle watcher then uses more memory.
+
+### 6. Delete the asset cache before you deploy a changed page
 
 ```bash
 rm -rf .wrangler
@@ -126,6 +140,7 @@ serve the old page. The deploy reports success.
 | `src/subbench/weights.py` | The non-negative least-squares fit for the per-model weights. |
 | `src/subbench/push.py` | The batches, the cursor and the computed reports. |
 | `worker/index.js` | The Cloudflare Worker. Validation and storage only. |
+| `client/` | The Go client: the collector as one small program. It must give the Python client's output exactly. |
 | `src/subbench/frontier.py` | `subbench frontier`: weekly value against benchmark task cost. |
 | `web/` | The site: Vite, SolidJS, Conduit components v2 and Plotly. Refer to the README, section 4. |
 | `scripts/dev-server.mjs` | Preview of the built site with demo, saved or live reports. |
