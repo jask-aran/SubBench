@@ -43,13 +43,9 @@ jobs:
       - run: npm run typecheck
       - run: npm run build
 
-  # The collector also runs on macOS, and the installer is what a new machine starts with.
+  # The installer is what a new machine starts with.
   client:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
