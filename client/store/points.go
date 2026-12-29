@@ -120,7 +120,7 @@ const (
 	importIDMark = "priced_points.import_id_watermark"
 	scopesKey    = "priced_points.scopes"
 	pricingKey   = "priced_points.pricing"
-	pricing      = "2" // how readings are priced; a change prices every one again
+	pricing      = "3" // how readings are priced; a change prices every one again
 	scopedModels = `EXISTS (SELECT 1 FROM temp.subbench_scopes sc
 		WHERE instr('-' || lower(u.model) || '-', '-' || replace(sc.scope, '_', '-') || '-') > 0)`
 )

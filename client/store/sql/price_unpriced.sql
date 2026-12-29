@@ -18,8 +18,9 @@
           FROM unpriced_ids n JOIN entitlement_snapshots e ON e.id = n.id
     ), scoped AS MATERIALIZED (  -- or SQLite finds the import again for every usage row
         SELECT m.*, MIN(COALESCE(i.last_seen_at, i.imported_at), m.observed_at) AS import_seen_at,
-               (unixepoch(m.observed_at)
-                - unixepoch(MIN(COALESCE(i.last_seen_at, i.imported_at), m.observed_at))) / 60.0 AS cost_age_minutes
+               -- Whole seconds: SQLite versions differ on whether 08.999 is 8 or 9.
+               (unixepoch(substr(m.observed_at, 1, 19))
+                - unixepoch(substr(MIN(COALESCE(i.last_seen_at, i.imported_at), m.observed_at), 1, 19))) / 60.0 AS cost_age_minutes
           FROM matched m JOIN imports i ON i.id = m.import_id
     ), priced AS (
         SELECT s.*,
