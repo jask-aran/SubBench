@@ -221,7 +221,10 @@ DERIVED = {
 
 def _tables(path: Path, tables: dict[str, str]) -> dict[str, list]:
     with sqlite3.connect(path) as db:
-        return {name: sorted(map(repr, db.execute(f"SELECT {columns} FROM {name}"))) for name, columns in tables.items()}
+        # Each client has its own SQLite, and versions differ in the last bit of a decimal they read.
+        return {name: sorted(repr([float(f"{value:.14g}") if isinstance(value, float) else value for value in row])
+                             for row in db.execute(f"SELECT {columns} FROM {name}"))
+                for name, columns in tables.items()}
 
 
 @exact
