@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import { machineId, poolCommunity, submit, usable } from "../worker/community.js";
+import { full, machineId, poolCommunity, poolIfDue, sendsPerDay, submit, usable, usableMix } from "../worker/community.js";
 import worker from "../worker/index.js";
 
 const NOW = Date.parse("2027-01-20T12:00:00Z"), DAY = 86400000;
@@ -85,12 +85,14 @@ test("nothing that could name a person or a time is stored", async () => {
   assert.equal(stored[0][0].machine, await machineId(key(1)));
 });
 
-test("one machine cannot change another, sends at most twice a day, and can be forgotten", async () => {
+test("one machine cannot change another, sends only so often, and can be forgotten", async () => {
   const env = d1();
   await submit(post(1, [row(300)]), env, NOW);
   await submit(post(2, [row(9)]), env, NOW);
   assert.equal((await submit(post(1, [row(310)]), env, NOW)).status, 200);
-  assert.equal((await submit(post(1, [row(320)]), env, NOW)).status, 429);
+  env.db.exec("UPDATE community_machines SET sent = 25");
+  const refused = await submit(post(1, [row(320)]), env, NOW);
+  assert.deepEqual([refused.status, refused.headers.get("retry-after")], [429, String(12 * 3600)]);
   assert.deepEqual(env.db.prepare("SELECT estimate_usd u FROM community_estimates ORDER BY u").all().map((r) => r.u), [9, 310]);
   assert.deepEqual(await (await submit(post(1, []), env, NOW)).json(), { deleted: true });
   assert.equal(env.db.prepare("SELECT COUNT(*) n FROM community_machines").get().n, 1);
@@ -102,7 +104,11 @@ test("the public cannot use up the day's writes", async () => {
   const env = d1();
   await submit(post(1, [row(300)]), env, NOW);
   env.db.exec("UPDATE community_days SET rows = 39998");
-  assert.equal((await submit(post(1, [row(301)]), env, NOW)).status, 503);
+  const refused = await submit(post(1, [row(301)]), env, NOW);
+  assert.deepEqual([refused.status, refused.headers.get("retry-after")], [503, String(12 * 3600)], "until 00:00 UTC");
+  assert.deepEqual([await full(env, NOW), await full(env, NOW + DAY)], [true, false], "and the owner is told (scripts/usage.mjs)");
+  const limited = await submit(post(1, [row(301)]), { ...env, SUBMIT_LIMIT: { limit: async () => ({ success: false }) } }, NOW);
+  assert.deepEqual([limited.status, limited.headers.get("retry-after")], [429, "60"], "a busy address waits a minute, not a day");
   env.db.exec("UPDATE community_days SET rows = 0, machines = 500");
   assert.equal((await submit(post(2, [row(300)]), env, NOW)).status, 503);
   assert.equal((await submit(post(1, [row(301)]), env, NOW)).status, 200);
@@ -141,4 +147,68 @@ test("a full report is taken from the owner's machines only", async () => {
   assert.equal((await push(`Bearer ${key(7)}`)).status, 400);  // past the door
   assert.equal((await push(`Bearer ${key(8)}`)).status, 401);
   assert.equal((await push("Bearer undefined")).status, 401);
+});
+
+test("a database out of its daily limit is an answer to wait for, not a crash", async () => {
+  const answer = await submit(post(1, [row(300)]), { DB: { prepare: () => ({ bind: () => ({}) }), batch: async () => { throw new Error("D1_ERROR: exceeded"); } } }, NOW);
+  assert.deepEqual([answer.status, answer.headers.get("retry-after")], [503, String(12 * 3600)]);
+});
+
+test("machines send often while they are few, and less as they become many", async () => {
+  assert.deepEqual([0, 100, 1000, 3000, 7000, 1e6].map(sendsPerDay), [24, 24, 6, 2, 1, 1]);
+  const env = d1();
+  assert.equal((await (await submit(post(1, [row(300)]), env, NOW)).json()).next_after, 3600);
+  await poolCommunity(env, NOW);
+  env.db.exec("UPDATE community_state SET machines = 3000");
+  assert.equal((await (await submit(post(1, [row(301)]), env, NOW)).json()).next_after, 43200);
+});
+
+test("pooling runs when there is something new and the day's reads allow it", async () => {
+  const env = d1(), MINUTE = 60000;
+  await submit(post(1, [row(300)]), env, NOW);
+  assert.equal(await poolIfDue(env, NOW), true);
+  assert.equal(await poolIfDue(env, NOW + 10 * MINUTE), false, "nothing new");
+  await submit(post(1, [row(301)]), env, NOW + 11 * MINUTE);
+  assert.equal(await poolIfDue(env, NOW + 20 * MINUTE), true);
+  env.db.exec("UPDATE community_state SET reads = 1500000, last_reads = 600000");
+  await submit(post(1, [row(302)]), env, NOW + 21 * MINUTE);
+  assert.equal(await poolIfDue(env, NOW + 30 * MINUTE), false, "past the day's reads");
+  assert.equal(await poolIfDue(env, NOW + 12 * 60 * MINUTE + MINUTE), false, "a new day with nothing new spends nothing yet");
+  assert.equal(await poolIfDue(env, NOW + 25 * 60 * MINUTE), true, "at least once a day");
+});
+
+test("the model mix is the average of the machines, and names only what several use", async () => {
+  const env = d1();
+  const mix = (share, provider = "claude") => ({ models: [{ provider, week: WEEK, share }] });
+  for (let n = 1; n <= 6; n++) {
+    const share = n === 6 ? { "claude-opus-5-6": 40, "claude-is-a-scam": 60 } : { "claude-opus-5-6": 80, "claude-haiku-5-5": 20 };
+    assert.equal((await submit(post(n, [row(300)], mix(share)), env, NOW - 8 * DAY)).status, 200);
+  }
+  await poolCommunity(env, NOW);
+  assert.deepEqual((await read(env)).models, [
+    { provider: "claude", week: WEEK, model: "claude-opus-5-6", percent: 73.3, machines: 6 },
+    { provider: "claude", week: WEEK, model: "claude-haiku-5-5", percent: 16.7, machines: 6 }]);
+  const kept = (share) => usableMix({ models: [{ provider: "claude", week: WEEK, share }] }, NOW);
+  assert.deepEqual(kept({ "claude-opus-5-6": 99, "<b>gpt": 1 }), [["claude", WEEK, '{"claude-opus-5-6":99}']]);
+  for (const bad of [{ "claude-a": 0 }, { "claude-a": 1.5 }, { "claude-a": 101 }, { "claude-a": 90, "claude-b": 90 }, [], "x"]) assert.equal(kept(bad), null);
+});
+
+test("a page needs one request, and the last answer stands in for a database at its limit", async () => {
+  const store = new Map();
+  globalThis.caches = { default: { match: async (request) => store.get(request.url)?.clone(), put: async (request, response) => { store.set(request.url, response); } } };
+  try {
+    const env = d1(), waiting = [], context = { waitUntil: (promise) => waiting.push(promise) };
+    env.db.exec("INSERT INTO agents (agent_id, first_seen, last_seen, readings) VALUES ('a', '', '', 7)");
+    env.db.exec(`INSERT INTO reports VALUES ('a', 'site', '2027-01-20T11:00:00Z', '{"products":[1]}')`);
+    const get = async (env) => (await worker.fetch(new Request("https://x/api/site"), env, context)).json();
+    const first = await get(env);
+    assert.deepEqual([first.owner, first.community.needed, first.health], [{ products: [1] }, 5, { last_report_at: "2027-01-20T11:00:00Z", entitlement_rows: 7 }]);
+    await Promise.all(waiting);
+    const down = { DB: { prepare: () => ({}), batch: async () => { throw new Error("limit"); } } };
+    assert.deepEqual(await get(down), first, "from the cache");
+    store.delete("https://x/api/site?fresh");
+    assert.deepEqual(await get(down), first, "from the day-old copy");
+  } finally {
+    delete globalThis.caches;
+  }
 });

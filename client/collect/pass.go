@@ -389,7 +389,7 @@ func (p *Pass) Refresh() {
 		return
 	}
 	if Sharing() {
-		if message, err := Share(p.DB, reports.Get("history").(*py.Dict)); err != nil {
+		if message, err := Share(p.DB, reports); err != nil {
 			p.say("share failed: %v", err)
 		} else if message != "" {
 			p.say("%s", message)

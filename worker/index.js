@@ -13,7 +13,7 @@
  * only thing standing between a malformed push and every estimate derived from that
  * window afterwards.
  */
-import { bearer, community, machineId, poolCommunity, submit } from "./community.js";
+import { bearer, community, full, machineId, NOBODY, poolIfDue, submit } from "./community.js";
 import { poolHistory, poolInput } from "./pooling.js";
 
 const SCHEMA_VERSION = 1;
@@ -44,7 +44,9 @@ export async function pseudonym(accountId) {
 
 // Also matches the escaped form inside report_text, where a report is a JSON string.
 const UNHASHED_ACCOUNT = /\\?"account_id\\?"\s*:\s*\\?"(?!acct-)/;
-const TEXT_KINDS = new Set([...REPORT_KINDS, "pool_input"]);
+// `site` is the part of the owner's report that the pages read. It is stored as text, so that it
+// can go out beside everyone's figures without being parsed.
+const TEXT_KINDS = new Set([...REPORT_KINDS, "pool_input", "site"]);
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
 // A stored report that is gzip, kept as base64 text after this prefix.
 const GZ = "gz:";
@@ -455,6 +457,34 @@ export async function poolIfDirty(env) {
   ]);
 }
 
+/** Everything a page needs, in one request: the owner's part and everyone's. The answer is kept in
+ *  Cloudflare's cache, so most views read no database, and the last one is served for a day if
+ *  the database is out of its daily limit. */
+async function site(request, env, context) {
+  const cache = globalThis.caches?.default;
+  const key = (name) => new Request(new URL(`/api/site?${name}`, request.url));
+  const held = await cache?.match(key("fresh"));
+  if (held) return held;
+  let owner, pooled;
+  try {
+    [owner, pooled] = (await env.DB.batch([
+      env.DB.prepare(`SELECT payload, generated_at, readings FROM reports JOIN agents ON agents.agent_id = reports.agent_id
+        WHERE kind = 'site' ORDER BY generated_at DESC LIMIT 1`),
+      env.DB.prepare("SELECT payload FROM pooled_reports WHERE kind = 'community'"),
+    ])).map((result) => result.results[0]);
+  } catch (error) {
+    const last = await cache?.match(key("last"));
+    if (last) return last;
+    throw error;
+  }
+  const facts = JSON.stringify({ last_report_at: owner?.generated_at ?? null, entitlement_rows: owner?.readings ?? 0 });
+  const body = `{"owner":${owner?.payload ?? "null"},"community":${pooled?.payload ?? NOBODY},"health":${facts}}`;
+  const answer = (seconds) => new Response(body, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": `public, max-age=${seconds}` } });
+  // Without the owner's part there is nothing worth keeping.
+  if (cache && owner) context?.waitUntil(Promise.all([cache.put(key("fresh"), answer(300)), cache.put(key("last"), answer(86400))]));
+  return answer(300);
+}
+
 async function health(env) {
   // COUNT(*) would read every snapshot, and this route is polled. The snapshot table has no
   // rowid (WITHOUT ROWID), so the count comes from agents.readings (see AGENT_UPSERT).
@@ -464,11 +494,11 @@ async function health(env) {
            (SELECT MAX(last_seen) FROM agents) AS last_ingest_at,
            (SELECT MAX(generated_at) FROM reports) AS last_report_at,
            (SELECT COUNT(*) FROM ingest_log WHERE status >= 400) AS rejected`).first();
-  return json({ schema_version: SCHEMA_VERSION, now: new Date().toISOString(), ...row });
+  return json({ schema_version: SCHEMA_VERSION, now: new Date().toISOString(), ...row, submissions_full: await full(env) });
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, context) {
     const path = new URL(request.url).pathname.replace(/\/$/, "") || "/";
 
     if (request.method === "POST" && path === "/ingest") return ingest(request, env);
@@ -481,6 +511,7 @@ export default {
       if (path === "/api/series") return await report(env, "series");
       if (path === "/api/models") return await report(env, "models");
       if (path === "/api/weights") return await report(env, "weights");
+      if (path === "/api/site") return await site(request, env, context);
       if (path === "/api/community") return await community(env);
       if (path === "/api/health") return await health(env);
     } catch (error) {
@@ -492,8 +523,7 @@ export default {
   },
 
   async scheduled(event, env) {
-    if (event.cron === "*/10 * * * *") return poolIfDirty(env);
-    if (event.cron === "30 4 * * *") return poolCommunity(env);
+    if (event.cron === "*/10 * * * *") return Promise.all([poolIfDirty(env), poolIfDue(env)]);
     if (event.cron !== "0 4 * * *") return;
     // Usage rows are prunable once their window is long settled; entitlement snapshots
     // never are, because an unsampled moment cannot be recovered.

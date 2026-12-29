@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -21,7 +22,7 @@ import (
 )
 
 const (
-	Version = "0.5.0"
+	Version = "0.6.0"
 	// Cloudflare refuses a default client name, so the push names itself in full.
 	pushAgent = "subbench/" + Version + " (+https://github.com/jask-aran/SubBench)"
 )
@@ -31,7 +32,7 @@ var Hosts = [][2]string{
 	{"api.anthropic.com", "your Claude login, to read the Claude quota meter and plan"},
 	{"chatgpt.com", "your Codex login, to read the Codex quota meter and plan"},
 	{"raw.githubusercontent.com", "nothing: downloads the public API price table"},
-	{"subbench.jask-aran.com", "what each plan delivered here per week, in dollars; `subbench share` prints it and `subbench share off` stops it"},
+	{"subbench.jask-aran.com", "what each plan delivered here per week, in dollars, and the share of each model; `subbench share` prints it and `subbench share off` stops it"},
 }
 
 var credentialHost = map[string]string{"claude": "api.anthropic.com", "codex": "chatgpt.com"}
@@ -72,8 +73,9 @@ func record(entry *py.Dict) {
 
 // StatusError is an answer other than success.
 type StatusError struct {
-	Code int
-	Body string
+	Code  int
+	Body  string
+	After time.Duration // how long the server asks to wait, or 0
 }
 
 func (e *StatusError) Error() string { return fmt.Sprintf("HTTP Error %d", e.Code) }
@@ -152,7 +154,8 @@ func request(c call) ([]byte, error) {
 	entry.Set("status", response.StatusCode)
 	data, err := io.ReadAll(response.Body)
 	if response.StatusCode < 200 || response.StatusCode > 299 {
-		return nil, &StatusError{response.StatusCode, string(data)}
+		seconds, _ := strconv.Atoi(response.Header.Get("Retry-After")) // 0 without one
+		return nil, &StatusError{response.StatusCode, string(data), time.Duration(seconds) * time.Second}
 	}
 	if err != nil {
 		return fail(err)

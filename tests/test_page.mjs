@@ -180,4 +180,14 @@ test("everyone's figures replace the owner's where enough machines report a plan
   assert.equal(value("Claude").value, 50);
   assert.deepEqual(merged.product_series.map((row) => [row.period_start, row.estimate_usd]), [["2027-01-04", 290], ["2027-01-11", 410]]);
   assert.equal(withEveryone(history, null), history);
+  assert.deepEqual(merged.windows.map((row) => [row.product, row.reset_key, row.estimate_usd, row.machines]), [["Claude Pro", "2027-01-11", 410, 9]]);
+});
+
+test("everyone's model mix replaces the owner's per provider", async () => {
+  const { mixOfEveryone, mixByWindow } = await import("../web/src/lib/value.js");
+  const own = [{ provider: "claude", window: "weekly", resets_at: "2027-01-12", model: "a", total_tokens: 5 }, { provider: "codex", window: "weekly", resets_at: "2027-01-12", model: "b", total_tokens: 7 }];
+  const rows = mixOfEveryone(own, { models: [{ provider: "claude", week: "2027-01-11", model: "c", percent: 75, machines: 6 }, { provider: "claude", week: "2027-01-11", model: "d", percent: 25, machines: 6 }] });
+  assert.deepEqual(mixByWindow(rows, { provider: "claude" })[0].parts.map((part) => [part.model, part.share]), [["c", 0.75], ["d", 0.25]]);
+  assert.deepEqual(rows.filter((row) => row.provider === "codex"), [own[1]]);
+  assert.deepEqual(mixOfEveryone(own, null), own);
 });

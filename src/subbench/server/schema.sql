@@ -127,6 +127,26 @@ CREATE TABLE IF NOT EXISTS community_estimates (
     PRIMARY KEY (machine, provider, plan, window, week)
 ) WITHOUT ROWID;
 
+-- The share of each model, in whole percent, as JSON: {"claude-opus-5-6": 80}.
+CREATE TABLE IF NOT EXISTS community_mix (
+    machine  TEXT NOT NULL,
+    provider TEXT NOT NULL,
+    week     TEXT NOT NULL,
+    share    TEXT NOT NULL,
+    PRIMARY KEY (machine, provider, week)
+) WITHOUT ROWID;
+
+-- The last pooling, and what it cost, which decides when the next one runs.
+CREATE TABLE IF NOT EXISTS community_state (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    day        TEXT NOT NULL,
+    machines   INTEGER NOT NULL,
+    rows       INTEGER NOT NULL,   -- community_days.rows then
+    reads      INTEGER NOT NULL,   -- by all of that day's poolings
+    last_reads INTEGER NOT NULL,
+    pooled_at  TEXT NOT NULL
+);
+
 -- What each day has added, so that the public cannot use up the account's daily writes.
 CREATE TABLE IF NOT EXISTS community_days (
     day      TEXT PRIMARY KEY,

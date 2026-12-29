@@ -47,7 +47,8 @@ func Statement() string {
 			"the model mix per window: model names and token totals")
 	}
 	if Sharing() {
-		list("Shared, at most once a day:", "per plan and week: the provider, the plan, the limit, the week, the dollars one full limit delivered, and how many windows that is from",
+		list("Shared, when it changes:", "per plan and week: the provider, the plan, the limit, the week, the dollars one full limit delivered, and how many windows that is from",
+			"per provider and week: the share of each model, in whole percent",
 			"a random key this machine made for itself, so that nobody else can change its figures; the site keeps only a hash of it",
 			"`subbench share` prints exactly what is sent. `subbench share off` stops it and deletes it from the site")
 	} else {

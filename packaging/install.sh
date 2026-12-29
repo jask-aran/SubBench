@@ -39,8 +39,9 @@ if [ "${SUBBENCH_SHARE:-}" = off ]; then
   echo "Sharing is off: nothing about your usage leaves this machine."
 else
   echo
-  echo "Once a day this machine shares what each of your plans delivered per week, in dollars, with"
-  echo "https://subbench.jask-aran.com. No account, name, prompt or model is sent."
+  echo "This machine shares with https://subbench.jask-aran.com, per week: what each of your plans"
+  echo "delivered in dollars, and the share of each model in percent. No account, name, prompt or"
+  echo "token count is sent."
   echo "  subbench share       shows exactly what is sent"
   echo "  subbench share off   stops it, and deletes it from the site"
   echo

@@ -257,14 +257,14 @@ function Subscriptions() {
         <div class="sb-table-wrap">
           <table class="sb-table">
             <Show when={estimates().length} fallback={<caption>No confirmed windows yet</caption>}>
-              <thead><tr><th>Completed</th><th>Product</th><th>Limit</th><th class="num">API equivalent</th><th class="num">Coverage</th></tr></thead>
+              <thead><tr><th>Completed</th><th>Product</th><th>Limit</th><th class="num">API equivalent</th><th class="num">Measured</th></tr></thead>
               <tbody><For each={estimates().slice(0, shown())}>{(row: any) =>
                 <tr>
                   <td class="data">{shortDate(row.completed_at)}</td>
                   <td><span style={{ display: "inline-flex", gap: "var(--space-sm)", "align-items": "center" }}><Swatch colour={colours().get(row.product)} />{row.product}</span></td>
                   <td>{windowLabel(row.window)}</td>
                   <td class="num">{money(row.estimate_usd)}</td>
-                  <td class="num">{Number.isFinite(row.coverage_percent) ? `${Math.round(row.coverage_percent)}%` : "—"}</td>
+                  <td class="num">{row.machines ? plural(row.machines, "machine") : Number.isFinite(row.coverage_percent) ? `${Math.round(row.coverage_percent)}% of the limit` : "—"}</td>
                 </tr>}</For></tbody>
             </Show>
           </table>
@@ -293,6 +293,9 @@ function MixOverTime(props: { models: any[]; topModel: { name: string; share: nu
     row.resets_at && Number.isFinite(Date.parse(row.resets_at)) && Date.parse(row.resets_at) <= Date.now()
     && Number(row.total_tokens) > 0 && (row.provider === "claude" || row.provider === "codex")));
   const providerRows = createMemo(() => clean().filter((row: any) => row.provider === provider()));
+  // Everyone's mix is per week only, and in percent.
+  const machines = createMemo(() => Math.max(0, ...providerRows().map((row: any) => row.machines ?? 0)));
+  createEffect(() => { if (machines()) setWindow("weekly"); });
   // Stable colours for the eight largest models of the selected subscription; the rest stack as "Other".
   const modelNames = createMemo(() => {
     const totals = new Map<string, number>();
@@ -362,7 +365,7 @@ function MixOverTime(props: { models: any[]; topModel: { name: string; share: nu
           const parts = cats.map((name) => ({ name, label: name === "Other" ? "Other" : props.labelOf(name), tokens: tokensFor(row, name), colour: colourFor(name) }))
             .filter((part) => part.tokens > 0).sort((a, b) => b.tokens - a.tokens);
           return `<b>${escapeHTML(tooltipDate(row.resets_at))}</b>` + parts.map((part) =>
-            `<br><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${part.colour};margin-right:6px"></span>${escapeHTML(part.label)}  <b>${(100 * part.tokens / row.total).toFixed(1)}%</b> · ${integer(part.tokens)} tokens`).join("");
+            `<br><span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${part.colour};margin-right:6px"></span>${escapeHTML(part.label)}  <b>${(100 * part.tokens / row.total).toFixed(1)}%</b>${machines() ? "" : ` · ${integer(part.tokens)} tokens`}`).join("");
         },
       },
       xAxis: {
@@ -382,12 +385,12 @@ function MixOverTime(props: { models: any[]; topModel: { name: string; share: nu
   };
 
   return <Section title="Model mix over time"
-    note={<>{props.topModel ? <>Most-used model: <b>{props.topModel.name}</b> ({Math.round(props.topModel.share * 100)}% of tokens). </> : null}Share of tokens per window for one subscription.</>}
+    note={<>{props.topModel ? <>Most-used model: <b>{props.topModel.name}</b> ({Math.round(props.topModel.share * 100)}% of tokens). </> : null}{machines() ? `Average share of tokens per week across ${plural(machines(), "machine")}.` : "Share of tokens per window for one subscription."}</>}
     tools={<>
       <Segmented label="Subscription" size="sm" value={provider()} onChange={(v) => setProvider(v)}
         options={[{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }]} />
-      <Segmented label="Limit" size="sm" value={window()} onChange={(v) => setWindow(v)}
-        options={[{ value: "weekly", label: "Weekly" }, { value: "five_hour", label: "5-hour" }]} />
+      <Show when={!machines()}><Segmented label="Limit" size="sm" value={window()} onChange={(v) => setWindow(v)}
+        options={[{ value: "weekly", label: "Weekly" }, { value: "five_hour", label: "5-hour" }]} /></Show>
       <span class="sb-mix-span"><span class="sb-note">Last</span>
         <Segmented label="Recent windows" size="sm" value={span()} onChange={(v) => setSpan(v)}
           options={[{ value: "8", label: "8" }, { value: "12", label: "12" }, { value: "26", label: "26" }]} />

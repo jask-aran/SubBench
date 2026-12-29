@@ -112,7 +112,7 @@ class FakeD1 {
 
   async batch(statements) {
     for (const { sql, params } of statements) await this.run(sql, params);
-    return {};
+    return statements.map(() => ({ results: [{ n: 0 }] }));
   }
 }
 
@@ -186,7 +186,7 @@ test("health does not count raw usage rows and the footer does not show them", a
   assert.equal(page.includes("usage_rows"), false);
   assert.equal(page.includes("document.hidden"), true);
   assert.equal(page.includes("setInterval(refresh, 60000)"), false);
-  assert.equal(page.includes("5 * 60 * 1000"), true);
+  assert.equal(page.includes("30 * 60 * 1000"), true);
 });
 
 test("the plan reported beside a meter is stored, and its absence is not guessed", async () => {

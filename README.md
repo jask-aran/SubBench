@@ -12,8 +12,9 @@ curl -fsSL https://github.com/jask-aran/SubBench/releases/latest/download/instal
 ```
 
 There is nothing to configure. The collector is one 13 MB program that uses about 8 MB of
-memory while it waits. Once a day it shares the dollars that each plan delivered per week, and
-nothing else. `subbench share` shows exactly what, and `subbench share off` stops it.
+memory while it waits. It shares the dollars that each plan delivered per week, the share of
+each model in percent, and nothing else. `subbench share` shows exactly what, and
+`subbench share off` stops it.
 
 SubBench does not estimate the internal cost of OpenAI or Anthropic. It answers one
 question:
@@ -233,9 +234,10 @@ subbench privacy preview    # the exact payload of the next push, not sent
   anywhere but Anthropic, or the Codex token anywhere but ChatGPT.
 - **Every request is recorded** in `egress.jsonl` beside the database: time, host, path,
   purpose, bytes sent and received, status. Bodies and headers are not recorded.
-- **It shares one thing.** At most once a day: the provider, the plan, the limit, the week, the
-  dollars that one full limit delivered, and the number of windows. No account, email, name,
-  model, prompt, quota reading or time is sent. `SUBBENCH_SHARE=off` before the install command
+- **It shares two things, per week.** For each plan: the provider, the plan, the limit, the
+  dollars that one full limit delivered, and the number of windows. For each provider: the
+  share of each model, in whole percent. No account, email, name, prompt, token count, quota
+  reading or time is sent. `SUBBENCH_SHARE=off` before the install command
   shares nothing. `subbench share off` stops it later and deletes what the site has.
 - **The site knows a machine by a hash of a random key** that the machine made for itself, in
   `~/.config/subbench/machine.key`. The site keeps the days of its first and last submission,
@@ -467,8 +469,8 @@ are important only at the edges of a reset window.
 
 ### Everyone's figures
 
-Each machine sends its confirmed weekly figures to `/submit` (`client/collect/share.go`). Once
-a day the Worker pools them (`worker/community.js`). The figure for a plan is the median of
+Each machine sends its confirmed weekly figures to `/submit` (`client/collect/share.go`) when they
+change. The Worker pools them (`worker/community.js`). The figure for a plan is the median of
 the machines, and its range is the middle half. A plan needs five machines. Until then, the
 site shows the owner's own figure.
 
@@ -486,12 +488,22 @@ An attacker who controls most of the machines for a month can still move a figur
 no established machine measures has only the first two protections.
 
 The public can add at most 40,000 database rows a day. The Cloudflare Free plan stops at
-100,000 for the whole account, so a flood cannot stop the owner's own data. After that limit a
-collector tries again the next day.
+100,000 for the whole account, so a flood cannot stop the owner's own data. Two rates follow from this share:
+
+- A machine can send once an hour while there are fewer than about 270 machines, and once a day
+  from about 3,400. The answer to each submission says how long to wait.
+- The Worker pools every ten minutes when there is something new, until the day's pooling has
+  read two million rows. Then it pools once a day.
+
+When a limit is used up, the Worker refuses and says how long is left until 00:00 UTC. The
+collector then waits that long, plus up to an hour at random. `subbench doctor` shows it. Every
+hour `.github/workflows/usage.yml` reads the account's usage, and opens an issue for the owner
+at 70% of a limit, when submissions are full, or when the site does not answer.
 
 ### The owner's report
 
-The model mix, the windows table and the checks come from the owner's machine, which sends its
+Until five machines report a plan, its values, windows and model mix come from the owner's
+machine, which sends its
 full report every 30 minutes:
 
 ```bash
@@ -553,6 +565,8 @@ asset binding. The site is a Vite build of `web/`, which Wrangler runs before
 | `/api/models` | GET | The token share of each model, for each window. |
 | `/api/weights` | GET | The per-model quota weights, if a fit exists. |
 | `/api/series` | GET | The settled series, the replay series and the ratios. |
+| `/api/site` | GET | All that a page needs, in one answer, kept in Cloudflare's cache for five minutes. |
+| `/api/community` | GET | Everyone's figures, weekly series and model mix. |
 | `/api/health` | GET | The quota row count, last ingest time and schema version. |
 | `/data/frontier.json` | GET | The benchmark bundle from LLM-Pareto. A static file. |
 | everything else | GET | The site. |

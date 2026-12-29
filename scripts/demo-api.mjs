@@ -123,7 +123,18 @@ export function demoReports(now = Date.now()) {
   for (const m of models) m.share_percent = (100 * m.total_tokens) / total.get(m.provider + m.account_id + m.resets_at);
 
   const generated = iso(now - 12 * 60000);
+  // Everyone's figures for the first product, and the owner's for the other.
+  const first = PRODUCTS[0], monday = (at) => iso(at - ((new Date(at).getUTCDay() + 6) % 7) * DAY).slice(0, 10);
+  const community = {
+    products: products.filter((p) => p.product === first.product).map((p) => ({ ...p, machines: 14 })),
+    series: series.filter((p) => p.product === first.product).map((p) => ({ ...p, week: monday(Date.parse(p.period_start)), machines: 14 })),
+    models: [1, 2, 3, 4].flatMap((week) => first.models.map(([model, share]) => ({ provider: first.provider, week: monday(now - week * 7 * DAY), model, percent: Math.round(100 * share), machines: 14 }))),
+    machines: 21, needed: 5, generated_at: generated,
+  };
+  const health = { demo: true, entitlement_rows: 48213, last_report_at: generated };
   return {
+    community,
+    site: { owner: { windows, products, products_likely: [], products_open: open, product_series: series, models }, community, health },
     history: { windows, products, products_likely: [], products_open: open, product_series: series, generated_at: generated },
     models: { models, generated_at: generated },
     current: {
@@ -134,8 +145,6 @@ export function demoReports(now = Date.now()) {
                                           long_window: "weekly", ratio: s.ratio, per_long_window: 1 / s.ratio })),
       generated_at: generated,
     },
-    community: { products: products.filter((p) => p.product === PRODUCTS[0].product).map((p) => ({ ...p, machines: 14 })),
-                 series: [], machines: 21, needed: 5, generated_at: generated },
     weights: { providers: [], generated_at: generated },
     series: { settled: [], ratios: [], generated_at: generated },
     health: { schema_version: 1, demo: true, now: iso(now), entitlement_rows: 48213, agents: 2,

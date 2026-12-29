@@ -278,8 +278,8 @@ func share(sub string, open func(func(*store.DB) error) error) error {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("Shared at most once a day, as machine %s:\n%s\n", id,
-				py.Dumps(collect.Shared(reports.Get("history").(*py.Dict)), py.Style{}))
+			fmt.Printf("Shared as machine %s, when it changes:\n%s\n", id,
+				py.Dumps(collect.Shared(reports), py.Style{}))
 			return nil
 		})
 	}

@@ -60,6 +60,7 @@ jobs:
           go-version-file: client/go.mod
           cache-dependency-path: client/go.sum
       - run: python -m pip install -e '.[dev]'
+      - run: cd client && go test ./...
       - run: pytest -q --tb=short tests/test_go_client.py
       - run: sh packaging/build.sh
       - name: Install from the files just built

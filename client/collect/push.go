@@ -165,7 +165,37 @@ func Payload(agent string, readings, use []any, reports *py.Dict, packed bool) *
 		texts.Set(kind, gzipText(reports.Vals[i].(*py.Dict).With("generated_at", stamp)))
 	}
 	texts.Set("pool_input", gzipText(estimate.PoolInput(reports.Get("history").(*py.Dict))))
-	return hashed.With("report_gz", texts)
+	page := py.Dumps(sitePart(reports), py.Style{Compact: true})
+	return hashed.With("report_gz", texts).With("report_text", py.D("site", string(page)))
+}
+
+func keep(row *py.Dict, names ...string) *py.Dict {
+	out := &py.Dict{}
+	for _, name := range names {
+		out.Set(name, row.Get(name))
+	}
+	return out
+}
+
+// sitePart is what the site's pages read of a report, about a tenth of it.
+func sitePart(reports *py.Dict) *py.Dict {
+	history := reports.Get("history").(*py.Dict)
+	windows, models := []any{}, []any{}
+	for _, item := range history.Get("windows").([]any) {
+		row := item.(*py.Dict)
+		reset, _ := row.Get("reset_key").(string)
+		if !strings.Contains(reset, "~via~") && (row.Get("tier") == "confirmed" || row.Get("window") != "five_hour") {
+			windows = append(windows, keep(row, "provider", "product", "window", "reset_key", "tier", "estimate_usd", "coverage_percent"))
+		}
+	}
+	oldest := store.Now().UTC().AddDate(0, 0, -7*26).Format("2006-01-02")
+	for _, item := range reports.Get("models").(*py.Dict).Get("models").([]any) {
+		row := item.(*py.Dict)
+		if reset := row.Get("resets_at"); reset != nil && reparse(row).Get("resets_at").Text() >= oldest {
+			models = append(models, keep(row, "provider", "window", "resets_at", "model", "total_tokens"))
+		}
+	}
+	return keep(history, "products", "products_likely", "products_open", "product_series").With("windows", windows).With("models", models)
 }
 
 // PushResult is how a push went.

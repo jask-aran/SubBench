@@ -5,7 +5,7 @@ import { indexBundle, matchModel, familyColor } from "../lib/frontier.js";
 // @ts-ignore
 import { planPrice } from "../lib/plans.js";
 // @ts-ignore
-import { summaryCards, headline, modelTotals, freshness, withEveryone } from "../lib/value.js";
+import { summaryCards, headline, modelTotals, freshness, withEveryone, mixOfEveryone } from "../lib/value.js";
 
 /*
  * Loading shared by the pages. The benchmark bundle is a static file built into the site; the subscription reports
@@ -31,23 +31,33 @@ export async function loadJSON<T = any>(path: string, timeout = 15000): Promise<
 let frontier: Promise<Index> | undefined;
 export const loadFrontier = () => (frontier ??= loadJSON("/data/frontier.json", 30000).then(indexBundle));
 
-export type Reports = { history: any | null; models: any | null; current: any | null; error: string | null };
+// Everything the site serves about subscriptions comes in one answer (/api/site), which the shell and the page share.
+// Requests to the Worker are what the site has least of, so a view makes one, and none within five minutes.
+export type Reports = { history: any | null; models: any | null; error: string | null };
+let loading: { at: number; answer: Promise<any> } | undefined;
+const loadSite = () => {
+  if (!loading || Date.now() - loading.at > 60000) {
+    const answer = loadJSON("/api/site");
+    loading = { at: Date.now(), answer };
+    answer.catch(() => { loading = undefined; });
+  }
+  return loading.answer;
+};
 export async function loadReports(): Promise<Reports> {
-  const [history, models, current, community] = await Promise.allSettled([loadJSON("/api/history"), loadJSON("/api/models"), loadJSON("/api/current"), loadJSON("/api/community")]);
-  const value = (r: PromiseSettledResult<any>) => (r.status === "fulfilled" ? r.value : null);
-  return {
-    history: withEveryone(value(history), value(community)), models: value(models), current: value(current),
-    error: history.status === "rejected" ? String((history.reason as Error)?.message ?? history.reason) : null,
-  };
+  try {
+    const { owner, community } = await loadSite();
+    return { history: withEveryone(owner, community), models: { models: mixOfEveryone(owner?.models, community) }, error: null };
+  } catch (error) {
+    return { history: null, models: null, error: String((error as Error)?.message ?? error) };
+  }
 }
 
-// Health is read once per page load and again on the poll; the shell and the page share it.
 const [health, setHealth] = createSignal<Health>(null);
 const [healthError, setHealthError] = createSignal<string | null>(null);
 export { health, healthError };
 export async function refreshHealth() {
   try {
-    setHealth(await loadJSON("/api/health"));
+    setHealth((await loadSite()).health);
     setHealthError(null);
   } catch (error) {
     setHealth(null);
@@ -56,14 +66,15 @@ export async function refreshHealth() {
 }
 export const healthState = () => (healthError() ? { state: "down", label: "Offline" } : freshness(health()));
 
-// A push lands every half hour. Polling faster, or while the tab is hidden, only spends D1 reads on a page that has
+// A push lands every half hour. Polling faster, or while the tab is hidden, only spends requests on a page that has
 // not changed.
-export const REFRESH_MS = 5 * 60 * 1000;
+export const REFRESH_MS = 30 * 60 * 1000;
 export function poll(refresh: () => void) {
   const tick = () => { if (!document.hidden) refresh(); };
   tick();
   const timer = setInterval(tick, REFRESH_MS);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+  let at = Date.now();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - at > REFRESH_MS) { at = Date.now(); refresh(); } });
   return () => clearInterval(timer);
 }
 

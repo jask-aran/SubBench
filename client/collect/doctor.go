@@ -52,15 +52,17 @@ func Doctor(db *store.DB) (string, bool, error) {
 	if !good {
 		line("error", "logins", "no usable login, so nothing can be measured")
 	}
-	var last string
+	var last, next string
 	_ = db.QueryRow("SELECT value FROM meta WHERE key = ?", shareKey).Scan(&last) // none yet is fine
-	switch day, sent, _ := strings.Cut(last, " "); {
+	_ = db.QueryRow("SELECT value FROM meta WHERE key = ?", shareNext).Scan(&next)
+	day, _, _ := strings.Cut(last, " ")
+	switch until, reason, refused := strings.Cut(next, " "); {
 	case !Sharing():
 		line("ok", "sharing", "off")
+	case refused:
+		line("warn", "sharing", "the site refused the figures (%s); waiting until %s", reason, until)
 	case last == "":
 		line("ok", "sharing", "on, nothing sent yet: the first confirmed figure takes a few hours to a day of use")
-	case sent == "refused":
-		line("warn", "sharing", "the site refused the figures on %s; `subbench privacy log` lists the requests", day)
 	default:
 		line("ok", "sharing", "last sent on %s", day)
 	}

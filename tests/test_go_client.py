@@ -355,7 +355,7 @@ def _once(client, tmp_path, env, *options) -> list[str]:
 
 def _sent(payload: dict) -> dict:
     """A push with its reports opened, and without what differs between any two pushes."""
-    out = {k: v for k, v in payload.items() if k not in ("agent_id", "report_gz")}
+    out = {k: v for k, v in payload.items() if k not in ("agent_id", "report_gz", "report_text")}
     for row in out["entitlements"]:
         row.pop("observed_at")
     out["reports"] = {k: json.loads(gzip.decompress(base64.b64decode(v))) for k, v in payload["report_gz"].items()}
@@ -572,30 +572,49 @@ def test_a_machine_shares_weekly_dollars_and_nothing_else(client, tmp_path, serv
 
     assert "weekly figure(s)" in once()
     (sent,) = servers.pushed
-    assert set(sent) == {"schema_version", "estimates"} and sent["estimates"]
+    assert set(sent) == {"schema_version", "estimates", "models"} and sent["estimates"] and sent["models"]
+    for row in sent["models"]:
+        assert set(row) == {"provider", "week", "share"} and 98 <= sum(row["share"].values()) <= 102
     for row in sent["estimates"]:
         assert set(row) == {"provider", "plan", "window", "week", "estimate_usd", "windows"}
     assert "a-1" not in json.dumps(sent) and "account" not in json.dumps(sent)
     assert json.dumps(sent) in _out([client, "--database", path, "share"], env)
     if node := shutil.which("node"):  # every row is one the site takes
-        script = f"import {{usable}} from {str(ROOT / 'worker/community.js')!r}; console.log(usable({json.dumps(sent)}, Date.now()).length)"
-        assert int(_out([node, "--input-type=module", "-e", script], env)) == len(sent["estimates"])
+        script = f"import {{usable, usableMix}} from {str(ROOT / 'worker/community.js')!r}; const s = {json.dumps(sent)}; console.log(usable(s, Date.now()).length, usableMix(s, Date.now()).length)"
+        assert _out([node, "--input-type=module", "-e", script], env).split() == [str(len(sent["estimates"])), str(len(sent["models"]))]
     key = tmp_path / ".config" / "subbench" / "machine.key"
     assert key.stat().st_mode & 0o777 == 0o600
     assert servers.logins[-1] == ("/submit", f"Bearer {key.read_text().strip()}")
 
     once()
-    assert len(servers.pushed) == 1, "once a day"
+    assert len(servers.pushed) == 1, "nothing changed"
     _out([client, "share", "off"], env)
     assert servers.pushed[-1] == {"schema_version": 1, "estimates": []}
     once()
     assert len(servers.pushed) == 2, "off, and the figures are gone from the site"
     assert "Sharing is off" in _out([client, "privacy"], env)
     _out([client, "--database", path, "share", "on"], env)
-    servers.answers["/submit"] = (503, b"full")
-    assert "share failed: HTTP Error 503" in once()
+    # Out of its daily limit: the collector waits, and says until when.
+    servers.answers["/submit"] = (429, b"full")
+    said = once()
+    assert "share failed: HTTP Error 429; waiting until" in said
     once()
-    assert len(servers.pushed) == 3, "a refusal waits for tomorrow"
+    assert len(servers.pushed) == 3
+    assert "waiting until" in subprocess.run([client, "--database", path, "doctor"], env=env, capture_output=True, text=True).stdout
+    with sqlite3.connect(path) as db:
+        until = datetime.fromisoformat(db.execute("SELECT value FROM meta WHERE key = 'share.next'").fetchone()[0].split(" ")[0])
+        midnight = (datetime.now(timezone.utc) + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+        assert timedelta(seconds=-2) <= until - midnight <= timedelta(hours=1), "the limits start again at 00:00 UTC"
+        db.execute("UPDATE meta SET value = '2026-01-01T00:00:00Z HTTP 503' WHERE key = 'share.next'")
+    # When it accepts, it says when it wants the next one, and is not asked before.
+    servers.answers["/submit"] = (200, b'{"accepted": 1, "next_after": 3600}')
+    assert "weekly figure(s)" in once()
+    with sqlite3.connect(path) as db:
+        until = datetime.fromisoformat(db.execute("SELECT value FROM meta WHERE key = 'share.next'").fetchone()[0])
+        assert 3500 < (until - datetime.now(timezone.utc)).total_seconds() <= 3600
+        db.execute("UPDATE meta SET value = '2026-01-01 changed' WHERE key = 'share.sent'")
+    once()
+    assert len(servers.pushed) == 4
 
 
 def test_an_owner_needs_no_token(client, tmp_path, servers):
