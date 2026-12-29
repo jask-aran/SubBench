@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
-import { full, machineId, poolCommunity, poolIfDue, sendsPerDay, submit, usable, usableMix } from "../worker/community.js";
+import { full, machineId, poolCommunity, poolIfDue, sendsPerDay, submit, usable, usableAccounts, usableMix } from "../worker/community.js";
 import worker from "../worker/index.js";
 
 const NOW = Date.parse("2027-01-20T12:00:00Z"), DAY = 86400000;
@@ -128,7 +128,7 @@ test("junk is refused before the database is read", async () => {
   const status = async (request, more = {}) => (await submit(request, { ...env, ...more }, NOW)).status;
   assert.equal(await status(new Request("https://x/submit", { method: "POST", body: "{}" })), 401);
   assert.equal(await status(post(1, [], { schema_version: 2 })), 400);
-  assert.equal(await status(post(1, [row(1)], { pad: "x".repeat(9000) })), 413);
+  assert.equal(await status(post(1, [row(1)], { pad: "x".repeat(70000) })), 413);
   assert.equal(await status(post(1, [row(1)]), { SUBMIT_LIMIT: { limit: async () => ({ success: false }) } }), 429);
   for (const bad of [{ estimate_usd: -1 }, { estimate_usd: "5" }, { estimate_usd: 1e9 }, { windows: 0 }, { windows: 1.5 }, { week: "2027-01-12" },
     { week: "2027-02-01" }, { window: "daily" }, { plan: 5 }]) assert.equal(await status(post(1, [row(1, bad)])), 400, JSON.stringify(bad));
@@ -155,11 +155,11 @@ test("a database out of its daily limit is an answer to wait for, not a crash", 
 });
 
 test("machines send often while they are few, and less as they become many", async () => {
-  assert.deepEqual([0, 100, 1000, 3000, 7000, 1e6].map(sendsPerDay), [24, 24, 6, 2, 1, 1]);
+  assert.deepEqual([0, 100, 1000, 2000, 5000, 1e6].map(sendsPerDay), [24, 24, 5, 2, 1, 1]);
   const env = d1();
   assert.equal((await (await submit(post(1, [row(300)]), env, NOW)).json()).next_after, 3600);
   await poolCommunity(env, NOW);
-  env.db.exec("UPDATE community_state SET machines = 3000");
+  env.db.exec("UPDATE community_state SET machines = 2000");
   assert.equal((await (await submit(post(1, [row(301)]), env, NOW)).json()).next_after, 43200);
 });
 
@@ -211,4 +211,44 @@ test("a page needs one request, and the last answer stands in for a database at 
   } finally {
     delete globalThis.caches;
   }
+});
+
+const account = (n) => n.toString(16).padStart(32, "a");
+
+test("an account's machines swap encrypted spend, and nobody else gets it", async () => {
+  const env = d1();
+  const send = async (n, on, usage, estimates = [row(300)]) => (await submit(post(n, estimates, { accounts: { claude: account(on) }, ...(usage && { usage: { claude: usage } }) }), env, NOW)).json();
+  assert.deepEqual((await send(1, 7)).peers, {}, "alone");
+  assert.deepEqual((await send(2, 7, undefined, [])).peers, { claude: { count: 1, usage: [] } }, "one without a figure yet still joins");
+  assert.deepEqual((await send(1, 7, "c2VhbGVk")).peers, { claude: { count: 1, usage: [] } });
+  assert.deepEqual((await send(2, 7, "b3RoZXI=")).peers, { claude: { count: 1, usage: ["c2VhbGVk"] } });
+  assert.deepEqual((await send(3, 8)).peers, {}, "another account");
+  const kept = () => env.db.prepare("SELECT account, machine FROM community_usage").all().length;
+  assert.equal(kept(), 2);
+  await send(1, 9);
+  assert.equal(kept(), 1, "a machine that changes account takes its spend away");
+  assert.deepEqual(await (await submit(post(2, []), env, NOW)).json(), { deleted: true });
+  assert.equal(kept(), 0);
+  assert.deepEqual((await send(3, 7)).peers, {});
+});
+
+test("an account has one vote, however many machines it has", async () => {
+  const env = d1();
+  const on = (n) => ({ accounts: { claude: account(n) },
+    models: [{ provider: "claude", week: WEEK, share: n === 1 ? { "claude-a": 100 } : { "claude-a": 50, "claude-b": 50 } }] });
+  for (let n = 11; n < 20; n++) assert.equal((await submit(post(n, [row(900)], on(1)), env, NOW - 8 * DAY)).status, 200);
+  for (let n = 2; n <= 4; n++) await submit(post(n, [row(300 + n)], on(n)), env, NOW - 8 * DAY);
+  assert.equal(await figure(env), undefined, "twelve machines, four accounts");
+  await submit(post(5, [row(305)], on(5)), env, NOW - 8 * DAY);
+  const { machines, estimate_usd } = await figure(env);
+  assert.deepEqual([machines, estimate_usd], [5, 304]);
+  assert.deepEqual((await read(env)).models.map((mix) => [mix.model, mix.percent, mix.machines]), [["claude-a", 60, 5]]);
+});
+
+test("account hashes and spend must look like that", () => {
+  const ok = { accounts: { claude: account(1) }, usage: { claude: "QUJD" } };
+  assert.ok(usableAccounts(ok));
+  assert.ok(usableAccounts({}));
+  for (const bad of [{ accounts: { claude: "me@example.com" } }, { accounts: { gemini: account(1) } }, { usage: { claude: "QUJD" } }, { accounts: null },
+    { ...ok, usage: { claude: "<b>" } }, { ...ok, usage: { claude: "A".repeat(24001) } }, { accounts: { claude: 5 } }]) assert.equal(usableAccounts(bad), null);
 });

@@ -1,7 +1,12 @@
 /*
  * Everyone's measurements. Any collector may send what each of its plans delivered per week
- * and the share of each model, and nothing else: no account, no readings, no times, no token
- * counts. The site's figure for a plan is the median of these once enough machines report it.
+ * and the share of each model. It sends no readings, times or token counts that can be read
+ * here. The site's figure for a plan is the median once enough accounts report it.
+ *
+ * An account is known by a hash of its id, which is itself random, so nobody can name it from
+ * here. Its machines have one vote together. Each sees only its own spend of a quota they
+ * share, so they swap their hourly spend through `community_usage`, encrypted with a key made
+ * from the account id. This Worker passes it on and cannot open it (client/collect/peers.go).
  *
  * What is sent cannot be proved: a client can be changed, and so can the logs an unchanged one
  * reads. So the machines are compared with each other. Each has one vote, however much it
@@ -21,7 +26,9 @@ const DAY = 86400000;
 const PLANS = { claude: new Set(["pro", "max_5x", "max_20x"]), codex: new Set(["go", "plus", "pro"]) };
 const SCOPES = new Set(["fable", "opus", "sonnet", "haiku"]);
 const WINDOWS = new Set(["weekly", "five_hour"]);
-const MAX_BYTES = 8192;
+const MAX_BYTES = 65536;
+const USAGE_CHARS = 24000;    // of one account's encrypted spend from one machine
+const MAX_PEERS = 8;          // whose spend a machine receives, the latest first
 const MAX_ROWS = 60;
 const WEEKS = 5;              // how far back a figure may be, and how long one is kept
 const MIN_AGE_DAYS = 7;       // before a new machine's vote counts
@@ -34,7 +41,7 @@ export const MIN_MACHINES = 5; // before a figure is shown
 // both follow from it, so they slow down as machines join.
 export const ROWS_PER_DAY = 40000;
 const READS_PER_DAY = 2000000;
-export const ROWS_PER_SEND = 6;
+export const ROWS_PER_SEND = 8;
 const MAX_SENDS = 24;
 const MACHINES_PER_DAY = 500;
 
@@ -101,6 +108,15 @@ export function usableMix(payload, now) {
   return [...rows.values()];
 }
 
+/** The account hashes and the encrypted spend, per provider, or null if they are not that. */
+export function usableAccounts(payload) {
+  const { accounts = {}, usage = {} } = payload;
+  const fits = (value, pattern, size) => value && typeof value === "object" && Object.entries(value).every(([provider, text]) =>
+    Object.hasOwn(PLANS, provider) && typeof text === "string" && text.length <= size && pattern.test(text));
+  if (!fits(accounts, /^[0-9a-f]{32}$/, 32) || !fits(usage, /^[A-Za-z0-9+/]+={0,2}$/, USAGE_CHARS)) return null;
+  return Object.keys(usage).every((provider) => accounts[provider]) ? { accounts, usage } : null;
+}
+
 export async function submit(request, env, now = Date.now()) {
   try {
     return await receive(request, env, now);
@@ -125,22 +141,24 @@ async function receive(request, env, now) {
     return json({ error: "body must be JSON" }, 400);
   }
   const rows = usable(payload, now), mixes = rows && usableMix(payload, now);
-  if (!rows || !mixes) return json({ error: "not a valid submission" }, 400);
+  const own = usableAccounts(payload);
+  if (!rows || !mixes || !own) return json({ error: "not a valid submission" }, 400);
 
   const machine = await machineId(key), today = day(now);
   const [[known], [budget], stored, storedMix, [state]] = await env.DB.batch([
-    env.DB.prepare("SELECT last_day, sent FROM community_machines WHERE machine = ?").bind(machine),
+    env.DB.prepare("SELECT last_day, sent, claude, codex FROM community_machines WHERE machine = ?").bind(machine),
     env.DB.prepare("SELECT machines, rows, salt FROM community_days WHERE day = ?").bind(today),
     env.DB.prepare("SELECT * FROM community_estimates WHERE machine = ?").bind(machine),
     env.DB.prepare("SELECT * FROM community_mix WHERE machine = ?").bind(machine),
     env.DB.prepare("SELECT machines FROM community_state WHERE id = 1"),
   ]).then((results) => results.map((result) => result.results));
 
-  if (!payload.estimates.length) {
+  if (!payload.estimates.length && !Object.keys(own.accounts).length) {
     // Sent by `subbench share off`: forget this machine.
     if (known) await env.DB.batch([
       env.DB.prepare("DELETE FROM community_estimates WHERE machine = ?").bind(machine),
       env.DB.prepare("DELETE FROM community_mix WHERE machine = ?").bind(machine),
+      ...Object.keys(PLANS).map((provider) => env.DB.prepare("DELETE FROM community_usage WHERE account = ? AND machine = ?").bind(known[provider], machine)),
       env.DB.prepare("DELETE FROM community_machines WHERE machine = ?").bind(machine),
     ]);
     return json({ deleted: true });
@@ -152,7 +170,11 @@ async function receive(request, env, now) {
   const changed = rows.filter((row) => had.get(id(row))?.estimate_usd !== row[4] || had.get(id(row)).windows !== row[5]);
   const mixHad = new Map(storedMix.map((row) => [`${row.provider}|${row.week}`, row.share]));
   const mixChanged = mixes.filter(([provider, week, share]) => mixHad.get(`${provider}|${week}`) !== share);
-  const writes = changed.length + mixChanged.length + (known ? 2 : 3);
+  const usage = Object.entries(own.usage);
+  // An account this machine has left. A new machine or account also writes the indexes.
+  const left = Object.keys(PLANS).filter((provider) => known?.[provider] && own.accounts[provider] !== known[provider]);
+  const joined = Object.keys(own.accounts).filter((provider) => own.accounts[provider] !== known?.[provider]);
+  const writes = changed.length + mixChanged.length + usage.length + left.length + joined.length + (known ? 2 : 3);
   if ((budget?.rows ?? 0) + writes > ROWS_PER_DAY || (!known && (budget?.machines ?? 0) >= MACHINES_PER_DAY)) {
     return tomorrow("full for today", 503, now);
   }
@@ -165,8 +187,13 @@ async function receive(request, env, now) {
   await env.DB.batch([
     ...(network ? [env.DB.prepare(`INSERT INTO community_networks (day, network, machines) VALUES (?, ?, 1)
       ON CONFLICT (day, network) DO UPDATE SET machines = machines + 1`).bind(today, network)] : []),
-    env.DB.prepare(`INSERT INTO community_machines (machine, first_day, last_day, sent) VALUES (?1, ?2, ?2, 1)
-      ON CONFLICT (machine) DO UPDATE SET sent = CASE WHEN last_day = ?2 THEN sent + 1 ELSE 1 END, last_day = ?2`).bind(machine, today),
+    env.DB.prepare(`INSERT INTO community_machines (machine, first_day, last_day, sent, claude, codex) VALUES (?1, ?2, ?2, 1, ?3, ?4)
+      ON CONFLICT (machine) DO UPDATE SET sent = CASE WHEN last_day = ?2 THEN sent + 1 ELSE 1 END, last_day = ?2, claude = ?3, codex = ?4`)
+      .bind(machine, today, own.accounts.claude ?? null, own.accounts.codex ?? null),
+    ...left.map((provider) => env.DB.prepare("DELETE FROM community_usage WHERE account = ? AND machine = ?").bind(known[provider], machine)),
+    ...usage.map(([provider, text]) => env.DB.prepare(`INSERT INTO community_usage (account, machine, sent_at, usage) VALUES (?, ?, ?, ?)
+      ON CONFLICT (account, machine) DO UPDATE SET sent_at = excluded.sent_at, usage = excluded.usage`)
+      .bind(own.accounts[provider], machine, new Date(now).toISOString(), text)),
     env.DB.prepare(`INSERT INTO community_days (day, machines, rows, salt) VALUES (?1, ?2, ?3, ?4)
       ON CONFLICT (day) DO UPDATE SET machines = machines + ?2, rows = rows + ?3`).bind(today, known ? 0 : 1, writes, salt),
     ...changed.map((row) => env.DB.prepare(`INSERT INTO community_estimates (machine, provider, plan, window, week, estimate_usd, windows)
@@ -175,11 +202,26 @@ async function receive(request, env, now) {
     ...mixChanged.map((row) => env.DB.prepare(`INSERT INTO community_mix (machine, provider, week, share) VALUES (?, ?, ?, ?)
       ON CONFLICT (machine, provider, week) DO UPDATE SET share = excluded.share`).bind(machine, ...row)),
   ]);
-  return json({ accepted: rows.length, next_after: Math.floor(DAY / 1000 / sends) });
+  return json({ accepted: rows.length, next_after: Math.floor(DAY / 1000 / sends), peers: await peersOf(env, machine, own.accounts) });
 }
 
-// The figure per `keys`: the median of the votes, and the middle half of them as its range. A
-// machine's vote is its own average.
+/** The other machines on each account: how many, and their encrypted spend. */
+async function peersOf(env, machine, accounts) {
+  const list = Object.entries(accounts);
+  if (!list.length) return {};
+  const results = await env.DB.batch(list.flatMap(([provider, account]) => [
+    env.DB.prepare(`SELECT COUNT(*) AS n FROM community_machines WHERE ${provider} = ? AND machine != ?`).bind(account, machine),
+    env.DB.prepare("SELECT usage FROM community_usage WHERE account = ? AND machine != ? ORDER BY sent_at DESC LIMIT ?").bind(account, machine, MAX_PEERS),
+  ]));
+  return Object.fromEntries(list.map(([provider], i) => [provider, { count: results[2 * i].results[0].n, usage: results[2 * i + 1].results.map((row) => row.usage) }])
+    .filter(([, peers]) => peers.count));
+}
+
+// Who votes: an account, or a machine that did not say which it is on.
+const VOTER = (row) => `COALESCE(CASE ${row}.provider WHEN 'claude' THEN m.claude ELSE m.codex END, m.machine)`;
+
+// The figure per `keys`: the median of the votes, and the middle half of them as its range. An
+// account's vote is its own average. `machines` counts the votes.
 const pool = (keys) => {
   const on = (a, b) => keys.map((key) => `${a}.${key} = ${b}.${key}`).join(" AND ");
   const list = keys.join(", ");
@@ -192,7 +234,7 @@ const pool = (keys) => {
              MAX(m.first_day <= ?3 OR instr(?4, m.machine) > 0) AS established
         FROM community_estimates e JOIN community_machines m ON m.machine = e.machine
        WHERE e.week >= ?1 AND (m.first_day <= ?2 OR instr(?4, m.machine) > 0)
-       GROUP BY ${keys.map((key) => `e.${key}`).join(", ")}, e.machine
+       GROUP BY ${keys.map((key) => `e.${key}`).join(", ")}, ${VOTER("e")}
     ), known AS (
       SELECT ${list}, ${median} AS value FROM (${ranked("votes WHERE established")}) GROUP BY ${list}
     ), counted AS (
@@ -206,16 +248,18 @@ const pool = (keys) => {
 };
 const PLAN = ["provider", "plan", "window"];
 
-// Each model's average share per provider and week. A machine that did not use a model counts as
-// 0%. A model is named only if enough machines use it, so no single machine can put a name here.
+// Each model's average share per provider and week, over the accounts. One that did not use a
+// model counts as 0%. A model is named only if enough accounts use it, so no single one can put
+// a name here.
 const MIX = `
   WITH votes AS (
-    SELECT x.provider, x.week, x.machine, x.share FROM community_mix x JOIN community_machines m ON m.machine = x.machine
+    SELECT x.provider, x.week, x.share, ${VOTER("x")} AS voter,
+           COUNT(*) OVER (PARTITION BY x.provider, x.week, ${VOTER("x")}) AS together FROM community_mix x JOIN community_machines m ON m.machine = x.machine
      WHERE m.first_day <= ?1 OR instr(?2, m.machine) > 0
-  ), machines AS (SELECT provider, week, COUNT(*) AS n FROM votes GROUP BY provider, week)
-  SELECT v.provider, v.week, j.key AS model, SUM(j.value) * 1.0 / n.n AS percent, n.n AS machines
+  ), machines AS (SELECT provider, week, COUNT(DISTINCT voter) AS n FROM votes GROUP BY provider, week)
+  SELECT v.provider, v.week, j.key AS model, SUM(j.value * 1.0 / v.together) / n.n AS percent, n.n AS machines
     FROM votes v JOIN machines n ON n.provider = v.provider AND n.week = v.week, json_each(v.share) j
-   WHERE n.n >= ${MIN_MACHINES} GROUP BY v.provider, v.week, j.key HAVING COUNT(*) >= ${MIN_MACHINES}`;
+   WHERE n.n >= ${MIN_MACHINES} GROUP BY v.provider, v.week, j.key HAVING COUNT(DISTINCT v.voter) >= ${MIN_MACHINES}`;
 
 /** Pool if there is something new and the day's reads allow it: every ten minutes with a few
  *  machines, and down to once a day with thousands. */
@@ -239,6 +283,7 @@ export async function poolCommunity(env, now = Date.now(), spent = { rows: 0, re
   const removed = await env.DB.batch([
     env.DB.prepare("DELETE FROM community_estimates WHERE week < ? OR machine IN (SELECT machine FROM community_machines WHERE last_day < ?)").bind(day(now - (WEEKS + 1) * 7 * DAY), oldest),
     env.DB.prepare("DELETE FROM community_mix WHERE machine IN (SELECT machine FROM community_machines WHERE last_day < ?)").bind(oldest),
+    env.DB.prepare("DELETE FROM community_usage WHERE machine IN (SELECT machine FROM community_machines WHERE last_day < ?)").bind(oldest),
     env.DB.prepare("DELETE FROM community_machines WHERE last_day < ?").bind(oldest),
     env.DB.prepare("DELETE FROM community_days WHERE day < ?").bind(today),
     env.DB.prepare("DELETE FROM community_networks WHERE day < ?").bind(today),

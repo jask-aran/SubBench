@@ -31,7 +31,7 @@ func Statement() string {
 			b.WriteString("    - " + field + "\n")
 		}
 	}
-	b.WriteString("\nStored locally: token totals and costs per model, per day and per hour; quota readings;\nderived values. Hourly totals are never sent.\n")
+	b.WriteString("\nStored locally: token totals and costs per model, per day and per hour; quota readings;\nderived values.\n")
 	b.WriteString("\nNetwork: these hosts and no others:\n")
 	host := PushHost()
 	for _, known := range Hosts {
@@ -49,6 +49,8 @@ func Statement() string {
 	if Sharing() {
 		list("Shared, when it changes:", "per plan and week: the provider, the plan, the limit, the week, the dollars one full limit delivered, and how many windows that is from",
 			"per provider and week: the share of each model, in whole percent",
+			"a hash of the account id, so that the machines on one account find each other and have one vote",
+			"only if another machine is on the account: the dollars per hour and model, encrypted with a key made from the account id, which the site does not have",
 			"a random key this machine made for itself, so that nobody else can change its figures; the site keeps only a hash of it",
 			"`subbench share` prints exactly what is sent. `subbench share off` stops it and deletes it from the site")
 	} else {

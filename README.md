@@ -5,7 +5,7 @@ token usage that Codex CLI, Claude Code and OpenCode's OpenAI provider record on
 machine with the quota movement that the provider reports for the same period.
 
 [subbench.jask-aran.com](https://subbench.jask-aran.com) shows what each plan delivers, as the
-median of every machine that shares its figures. To add yours, run this on Linux, macOS or WSL:
+median of every account that shares its figures. To add yours, run this on Linux, macOS or WSL:
 
 ```bash
 curl -fsSL https://github.com/jask-aran/SubBench/releases/latest/download/install.sh | sh
@@ -236,9 +236,14 @@ subbench privacy preview    # the exact payload of the next push, not sent
   purpose, bytes sent and received, status. Bodies and headers are not recorded.
 - **It shares two things, per week.** For each plan: the provider, the plan, the limit, the
   dollars that one full limit delivered, and the number of windows. For each provider: the
-  share of each model, in whole percent. No account, email, name, prompt, token count, quota
-  reading or time is sent. `SUBBENCH_SHARE=off` before the install command
+  share of each model, in whole percent. No email, name, prompt, token count or quota reading
+  is sent. `SUBBENCH_SHARE=off` before the install command
   shares nothing. `subbench share off` stops it later and deletes what the site has.
+- **Your machines count together.** The site gets a hash of the account id. The id is random, so
+  the hash names nobody, but a person who already knows your account id can recognise it. Only
+  if a second machine is on the account, each also leaves its dollars per hour and model for the
+  others. That is encrypted with a key made from the account id, which the site never gets, and
+  its size is rounded up. A person who knows the id and gets the site's database could open it.
 - **The site knows a machine by a hash of a random key** that the machine made for itself, in
   `~/.config/subbench/machine.key`. The site keeps the days of its first and last submission,
   and deletes a machine that is silent for five weeks. It does not log addresses. For a new
@@ -471,15 +476,23 @@ are important only at the edges of a reset window.
 
 Each machine sends its confirmed weekly figures to `/submit` (`client/collect/share.go`) when they
 change. The Worker pools them (`worker/community.js`). The figure for a plan is the median of
-the machines, and its range is the middle half. A plan needs five machines. Until then, the
+the accounts, and its range is the middle half. A plan needs five accounts. Until then, the
 site shows the owner's own figure.
+
+Machines on one account share its quota, but each sees only its own spend. One machine alone
+would value the plan too low. Therefore the site tells the machines of an account about each
+other, and they swap their hourly spend through it, encrypted (`client/collect/peers.go`). Each
+adds the others' spend to its own readings, by the time it was spent, and estimates from the
+total (`client/store/peers.go`). Late data corrects the earlier estimates. An hour that is the
+same to the cent on two machines is one log that was copied, and counts once.
 
 Nobody can prove what they send. A server cannot see which program a machine runs, and anyone
 can edit the logs that an unchanged program reads. Therefore the Worker compares the machines
 with each other:
 
-- Each machine has one vote, no matter how much it sends. A median ignores a minority of false
-  votes.
+- Each account has one vote, no matter how many machines it has or how much they send. A median
+  ignores a minority of false votes. An attacker can invent accounts, so the next two rules
+  still apply to machines.
 - A vote counts seven days after the first submission. One network can add two machines a day.
 - In its first 30 days, a machine counts only if its figure is between half and double the
   median of the established machines. The owner's machines are established from the start.
@@ -490,8 +503,8 @@ no established machine measures has only the first two protections.
 The public can add at most 40,000 database rows a day. The Cloudflare Free plan stops at
 100,000 for the whole account, so a flood cannot stop the owner's own data. Two rates follow from this share:
 
-- A machine can send once an hour while there are fewer than about 270 machines, and once a day
-  from about 3,400. The answer to each submission says how long to wait.
+- A machine can send once an hour while there are fewer than about 200 machines, and once a day
+  from about 2,500. The answer to each submission says how long to wait.
 - The Worker pools every ten minutes when there is something new, until the day's pooling has
   read two million rows. Then it pools once a day.
 
@@ -502,7 +515,7 @@ at 70% of a limit, when submissions are full, or when the Worker has not pooled 
 
 ### The owner's report
 
-Until five machines report a plan, its values, windows and model mix come from the owner's
+Until five accounts report a plan, its values, windows and model mix come from the owner's
 machine, which sends its
 full report every 30 minutes:
 
@@ -661,9 +674,9 @@ subbench service logs
 
 To update, run the install command again. It keeps the database and the configuration.
 
-Two machines that use one account at the same time share its quota, but each sees only its own
-spend. The estimator discards quota that moved without local spend, but it cannot see use that
-overlaps, and such a window is then valued too low.
+Install it on each machine that uses the account, and they find each other within a day. Use on
+a machine without SubBench, or on claude.ai, is not seen. The estimator discards quota that
+moved without known spend, but not use that overlaps, and such a window is valued too low.
 
 On Linux a user unit stops at logout. `loginctl enable-linger` keeps it running. WSL must
 have systemd enabled.

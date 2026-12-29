@@ -66,6 +66,11 @@ func Doctor(db *store.DB) (string, bool, error) {
 	default:
 		line("ok", "sharing", "last sent on %s", day)
 	}
+	for _, provider := range []string{"claude", "codex"} {
+		if n := PeerCount(db, provider); n > 0 && Sharing() {
+			line("ok", provider+" account", "%d other machine(s) on it; their spend is counted here too", n)
+		}
+	}
 	if !Owner() {
 		return b.String(), good, nil
 	}

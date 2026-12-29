@@ -278,8 +278,11 @@ func share(sub string, open func(func(*store.DB) error) error) error {
 			if err != nil {
 				return err
 			}
-			fmt.Printf("Shared as machine %s, when it changes:\n%s\n", id,
-				py.Dumps(collect.Shared(reports), py.Style{}))
+			text, err := collect.SharePreview(db, reports)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("Shared as machine %s, when it changes:\n%s", id, text)
 			return nil
 		})
 	}

@@ -11,6 +11,7 @@ import gzip
 import json
 import os
 import random
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -572,12 +573,13 @@ def test_a_machine_shares_weekly_dollars_and_nothing_else(client, tmp_path, serv
 
     assert "weekly figure(s)" in once()
     (sent,) = servers.pushed
-    assert set(sent) == {"schema_version", "estimates", "models"} and sent["estimates"] and sent["models"]
+    assert set(sent) == {"schema_version", "estimates", "models", "accounts"} and sent["estimates"] and sent["models"]
     for row in sent["models"]:
         assert set(row) == {"provider", "week", "share"} and 98 <= sum(row["share"].values()) <= 102
     for row in sent["estimates"]:
         assert set(row) == {"provider", "plan", "window", "week", "estimate_usd", "windows"}
-    assert "a-1" not in json.dumps(sent) and "account" not in json.dumps(sent)
+    assert set(sent["accounts"]) == {"claude", "codex"} and all(re.fullmatch("[0-9a-f]{32}", v) for v in sent["accounts"].values())
+    assert not any(name in json.dumps(sent) for name in ("a-1", "claude-account", "codex-account", "example.com"))
     assert json.dumps(sent) in _out([client, "--database", path, "share"], env)
     if node := shutil.which("node"):  # every row is one the site takes
         script = f"import {{usable, usableMix}} from {str(ROOT / 'worker/community.js')!r}; const s = {json.dumps(sent)}; console.log(usable(s, Date.now()).length, usableMix(s, Date.now()).length)"
@@ -615,6 +617,47 @@ def test_a_machine_shares_weekly_dollars_and_nothing_else(client, tmp_path, serv
         db.execute("UPDATE meta SET value = '2026-01-01 changed' WHERE key = 'share.sent'")
     once()
     assert len(servers.pushed) == 4
+
+
+def test_machines_on_one_account_swap_spend_the_site_cannot_read(client, tmp_path, servers):
+    env, path = {}, {}
+    for name, account in (("a", "claude-account"), ("b", "claude-account"), ("c", "stranger")):
+        home = tmp_path / name
+        _login(home)
+        (home / ".claude.json").write_text(json.dumps({"oauthAccount": {"accountUuid": account}}))
+        env[name] = _env(home, SUBBENCH_SITE=servers.url, **{k: v for k, v in _meters(servers).items() if "PUSH" not in k})
+        path[name] = home / "go.db"
+        store.connect(path[name]).close()
+    hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0) - timedelta(hours=5)
+    with sqlite3.connect(path["b"]) as db:
+        for i, usd in enumerate((1.5, 2.25)):
+            db.execute("INSERT INTO usage_hourly VALUES ('claude', ?, 'claude-opus-5-6', 'claude-account', 1, 0, 0, 1, 0, 1, ?, '')",
+                       ((hour + timedelta(hours=i)).isoformat(), usd))
+
+    def once(name, *usage):
+        answer = {"accepted": 0, "next_after": 3600, "peers": {"claude": {"count": 1, "usage": usage}}}
+        servers.answers["/submit"] = (200, json.dumps(answer).encode())
+        _out([client, "--database", path[name], "watch", "--once"], env[name])
+        return servers.pushed[-1]
+
+    assert "usage" not in once("b"), "nobody to read it yet"
+    sent = once("b")
+    sealed = sent["usage"]["claude"]
+    assert len(base64.b64decode(sealed)) == 12 + 4096 + 16, "the size says nothing"
+    assert b"opus" not in base64.b64decode(sealed) and "opus" not in json.dumps(sent)
+    assert "for the 1 other machine(s) on this claude account" in _out([client, "--database", path["b"], "share"], env["b"])
+
+    def peers(name):
+        with sqlite3.connect(path[name]) as db:
+            return db.execute("SELECT account_id, hour, model, cents FROM peer_usage ORDER BY hour").fetchall()
+
+    own = once("a", sealed, "anVuaw==", sealed)
+    assert own["accounts"]["claude"] == sent["accounts"]["claude"]
+    first = int(hour.timestamp()) // 3600
+    assert peers("a") == [("claude-account", first, "claude-opus-5-6", 150), ("claude-account", first + 1, "claude-opus-5-6", 225)]
+    assert "1 other machine" in subprocess.run([client, "--database", path["a"], "doctor"], env=env["a"], capture_output=True, text=True).stdout
+    assert once("c", sealed)["accounts"]["claude"] != sent["accounts"]["claude"]
+    assert peers("c") == [], "another account cannot open it"
 
 
 def test_an_owner_needs_no_token(client, tmp_path, servers):

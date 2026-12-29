@@ -113,7 +113,21 @@ CREATE TABLE IF NOT EXISTS community_machines (
     machine   TEXT PRIMARY KEY,
     first_day TEXT NOT NULL,
     last_day  TEXT NOT NULL,
-    sent      INTEGER NOT NULL   -- submissions on last_day
+    sent      INTEGER NOT NULL,  -- submissions on last_day
+    claude    TEXT,              -- hashes of the accounts it is on
+    codex     TEXT
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS community_by_claude ON community_machines(claude) WHERE claude IS NOT NULL;
+CREATE INDEX IF NOT EXISTS community_by_codex ON community_machines(codex) WHERE codex IS NOT NULL;
+
+-- Hourly spend that an account's machines leave for each other, encrypted with a key that the
+-- server does not have. Only accounts with several machines have any.
+CREATE TABLE IF NOT EXISTS community_usage (
+    account TEXT NOT NULL,
+    machine TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    usage   TEXT NOT NULL,
+    PRIMARY KEY (account, machine)
 ) WITHOUT ROWID;
 
 CREATE TABLE IF NOT EXISTS community_estimates (

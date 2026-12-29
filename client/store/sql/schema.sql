@@ -173,6 +173,16 @@ CREATE TABLE IF NOT EXISTS usage_hourly (
     updated_at              TEXT NOT NULL,
     PRIMARY KEY (provider, hour, model)
 );
+-- Hourly spend of the other machines on an account (client/store/peers.go).
+CREATE TABLE IF NOT EXISTS peer_usage (
+    provider   TEXT NOT NULL,
+    account_id TEXT NOT NULL,
+    machine    TEXT NOT NULL,
+    hour       INTEGER NOT NULL,  -- hours since 1970
+    model      TEXT NOT NULL,
+    cents      INTEGER NOT NULL,
+    PRIMARY KEY (provider, account_id, machine, hour, model)
+) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS entitlement_lookup
     ON entitlement_snapshots(provider, window, observed_at);
 CREATE INDEX IF NOT EXISTS entitlement_account_lookup

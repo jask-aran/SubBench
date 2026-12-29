@@ -20,8 +20,8 @@ import (
 )
 
 // A machine shares what each plan delivered here per week, in dollars, and the share of each
-// model in percent. It sends no account, reading, time or token count. worker/community.js
-// pools the machines.
+// model in percent. It sends no reading, time or token count that the site can read, and of the
+// account only a hash (peers.go). worker/community.js pools the accounts.
 
 const (
 	shareWeeks = 5
@@ -171,20 +171,18 @@ func Shared(reports *py.Dict) *py.Dict {
 	return py.D("schema_version", 1, "estimates", rows, "models", sharedModels(models, oldest))
 }
 
-// submit sends a submission. The site answers with how long to wait before the next one.
-func submit(body *py.Dict) (time.Duration, error) {
+func submit(body *py.Dict) (py.Value, error) {
 	key, err := machineKey()
 	if err != nil {
-		return 0, err
+		return py.Value{}, err
 	}
 	answer, err := request(call{url: site() + "/submit", purpose: "share", method: "POST", credential: "push", timeout: 30 * time.Second,
 		body: py.Dumps(body, py.Style{}), headers: map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + key}})
 	if err != nil {
-		return 0, err
+		return py.Value{}, err
 	}
-	value, _ := py.Parse(answer)
-	seconds, _ := value.Get("next_after").Integer()
-	return time.Duration(seconds) * time.Second, nil
+	value, _ := py.Parse(answer) // an answer without the fields says nothing, which is fine
+	return value, nil
 }
 
 // waitAfter is how long to leave the site alone after a refusal. It says so itself when its
@@ -204,33 +202,44 @@ func waitAfter(refused *StatusError, now time.Time) time.Duration {
 	return min(wait, 7*24*time.Hour) + rand2.N(time.Hour)
 }
 
-// Share submits the weekly figures when something changed and the site is ready for them. A
-// machine with nothing new says so once a week, or the site would forget it.
+// Share submits when something changed and the site is ready for it. A machine with nothing new
+// asks once a day whether another machine has joined its account, and one that has such a peer
+// asks each time, for the peer's spend.
 func Share(db *store.DB, reports *py.Dict) (string, error) {
-	body := Shared(reports)
-	rows := body.Get("estimates").([]any)
-	if len(rows) == 0 {
-		return "", nil
-	}
 	now := store.Now().UTC()
-	digest := fmt.Sprintf("%x", sha256.Sum256(py.Dumps(body, py.Style{})))[:16]
 	var last, next string
 	_ = db.QueryRow("SELECT value FROM meta WHERE key = ?", shareKey).Scan(&last) // none yet is fine
 	_ = db.QueryRow("SELECT value FROM meta WHERE key = ?", shareNext).Scan(&next)
 	day, sent, _ := strings.Cut(last, " ")
 	until, _, _ := strings.Cut(next, " ")
-	if now.Format(time.RFC3339) < until || sent == digest && day > now.AddDate(0, 0, -7).Format("2006-01-02") {
+	if now.Format(time.RFC3339) < until {
 		return "", nil
 	}
-	wait, err := submit(body)
+	body := Shared(reports)
+	rows := body.Get("estimates").([]any)
+	digest := fmt.Sprintf("%x", sha256.Sum256(py.Dumps(body, py.Style{})))[:16]
+	spend, err := addAccounts(db, body)
+	if err != nil {
+		return "", err
+	}
+	peers := PeerCount(db, "claude") + PeerCount(db, "codex")
+	if len(rows) == 0 && len(body.Get("accounts").(*py.Dict).Keys) == 0 ||
+		sent == digest && day == now.Format("2006-01-02") && peers == 0 {
+		return "", nil
+	}
+	answer, err := submit(body)
+	seconds, _ := answer.Get("next_after").Integer()
+	wait := time.Duration(seconds) * time.Second
 	reason := ""
 	var refused *StatusError
 	if errors.As(err, &refused) {
 		wait, reason = waitAfter(refused, now), fmt.Sprintf(" HTTP %d: %s", refused.Code, clip(refused.Body, 80))
 	} else if err != nil {
 		return "", err // no answer: the next refresh tries again
-	} else if saved := store.SetMeta(db, shareKey, now.Format("2006-01-02")+" "+digest); saved != nil {
+	} else if saved := errors.Join(store.SetMeta(db, shareKey, now.Format("2006-01-02")+" "+digest), receivePeers(db, answer, spend)); saved != nil {
 		return "", saved
+	} else if peers == 0 && PeerCount(db, "claude")+PeerCount(db, "codex") > 0 {
+		wait = 0 // a machine joined the account, and it needs this one's spend
 	}
 	at := now.Add(wait).Format(time.RFC3339)
 	if saved := store.SetMeta(db, shareNext, at+reason); saved != nil {
@@ -242,9 +251,32 @@ func Share(db *store.DB, reports *py.Dict) (string, error) {
 	return fmt.Sprintf("shared %d weekly figure(s)", len(rows)), nil
 }
 
+// SharePreview is the submission, and in words the part of it that is encrypted.
+func SharePreview(db *store.DB, reports *py.Dict) (string, error) {
+	body := Shared(reports)
+	if _, err := addAccounts(db, body); err != nil {
+		return "", err
+	}
+	if i := slices.Index(body.Keys, "usage"); i >= 0 {
+		body = &py.Dict{Keys: slices.Delete(body.Keys, i, i+1), Vals: slices.Delete(body.Vals, i, i+1)}
+	}
+	text := string(py.Dumps(body, py.Style{})) + "\n"
+	for _, provider := range []string{"claude", "codex"} {
+		if n := PeerCount(db, provider); n > 0 {
+			text += fmt.Sprintf("Also, for the %d other machine(s) on this %s account: the dollars per hour and model, encrypted so that the site cannot read them.\n", n, provider)
+		}
+	}
+	return text, nil
+}
+
 // ShareAgain forgets the last submission, which the site may have deleted.
 func ShareAgain(db *store.DB) error {
-	return errors.Join(store.SetMeta(db, shareKey, ""), store.SetMeta(db, shareNext, ""))
+	forget := []string{shareKey, shareNext, usageKey + "claude", usageKey + "codex"}
+	var failed error
+	for _, key := range forget {
+		failed = errors.Join(failed, store.SetMeta(db, key, ""))
+	}
+	return failed
 }
 
 // StopSharing turns sharing off and has the site delete what this machine sent.

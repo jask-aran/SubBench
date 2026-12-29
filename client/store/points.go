@@ -99,6 +99,10 @@ func Points(db *DB) ([]Point, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	rows.Close()
+	if err := addPeers(db, points); err != nil {
+		return nil, err
+	}
 	type moment struct{ provider, account, observed string }
 	scoped := map[moment][]*Point{}
 	for i := range points {

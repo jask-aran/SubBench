@@ -44,7 +44,7 @@ const fiveHourText = (limit: any) => {
   if (limit.state === "range") return range(limit.row);
   return "—";
 };
-const counted = (row: any) => row.machines ? plural(row.machines, "machine") : `${plural(row.window_count, "window")} · ${plural(row.account_count, "account")}`;
+const counted = (row: any) => row.machines ? plural(row.machines, "account") : `${plural(row.window_count, "window")} · ${plural(row.account_count, "account")}`;
 const fiveHourTitle = (limit: any) => {
   if (limit?.state === "settled") return `${range(limit.row)} · ${counted(limit.row)}`;
   if (limit?.state === "range") return `${range(limit.row)} · not yet settled`;
@@ -189,7 +189,7 @@ function Subscriptions() {
                   <span title="Typical weekly API-equivalent value divided by the weekly share of this plan's price">
                     <b>{item.plan.multiple!.toFixed(1)}×</b> its price</span>
                 </Show>
-                <Show when={item.plan.machines}>{(n) => <span title="The median of every machine that shares its figures"> · {n()} machines</span>}</Show>
+                <Show when={item.plan.machines}>{(n) => <span title="The median of every account that shares its figures"> · {n()} accounts</span>}</Show>
               </div>
               <div class="sb-plan-summary-limits">
                 <span class="sb-plan-summary-fact" title={fiveHourTitle(item.fiveHour)}><span class="sb-plan-fact-label">5-hour</span> <b>{fiveHourText(item.fiveHour)}</b></span>
@@ -264,7 +264,7 @@ function Subscriptions() {
                   <td><span style={{ display: "inline-flex", gap: "var(--space-sm)", "align-items": "center" }}><Swatch colour={colours().get(row.product)} />{row.product}</span></td>
                   <td>{windowLabel(row.window)}</td>
                   <td class="num">{money(row.estimate_usd)}</td>
-                  <td class="num">{row.machines ? plural(row.machines, "machine") : Number.isFinite(row.coverage_percent) ? `${Math.round(row.coverage_percent)}% of the limit` : "—"}</td>
+                  <td class="num">{row.machines ? plural(row.machines, "account") : Number.isFinite(row.coverage_percent) ? `${Math.round(row.coverage_percent)}% of the limit` : "—"}</td>
                 </tr>}</For></tbody>
             </Show>
           </table>
@@ -385,7 +385,7 @@ function MixOverTime(props: { models: any[]; topModel: { name: string; share: nu
   };
 
   return <Section title="Model mix over time"
-    note={<>{props.topModel ? <>Most-used model: <b>{props.topModel.name}</b> ({Math.round(props.topModel.share * 100)}% of tokens). </> : null}{machines() ? `Average share of tokens per week across ${plural(machines(), "machine")}.` : "Share of tokens per window for one subscription."}</>}
+    note={<>{props.topModel ? <>Most-used model: <b>{props.topModel.name}</b> ({Math.round(props.topModel.share * 100)}% of tokens). </> : null}{machines() ? `Average share of tokens per week across ${plural(machines(), "account")}.` : "Share of tokens per window for one subscription."}</>}
     tools={<>
       <Segmented label="Subscription" size="sm" value={provider()} onChange={(v) => setProvider(v)}
         options={[{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }]} />
