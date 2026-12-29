@@ -75,6 +75,19 @@ def _record(entry: dict[str, Any]) -> None:
         pass  # the record is a courtesy to the user; it must never stop collection
 
 
+class _SameSite(urllib.request.HTTPRedirectHandler):
+    """Follow a redirect within the same site only. urllib sends the headers on to any other,
+    and a login is one of them."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if urlsplit(newurl)[:2] != urlsplit(req.full_url)[:2]:
+            return None  # the redirect itself is then the answer, and an HTTPError
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_opener = urllib.request.build_opener(_SameSite)
+
+
 def request(url: str, *, purpose: str, method: str = "GET", headers: dict[str, str] | None = None,
             body: bytes | None = None, credential: str | None = None, timeout: float = 20.0) -> bytes:
     """Make one request, or refuse it. Returns the response body; raises HTTPError and URLError as urllib does."""
@@ -102,7 +115,7 @@ def request(url: str, *, purpose: str, method: str = "GET", headers: dict[str, s
     prepared = urllib.request.Request(url, data=body, method=method,
                                       headers={"User-Agent": f"subbench/{__version__}", **(headers or {})})
     try:
-        with urllib.request.urlopen(prepared, timeout=timeout) as response:
+        with _opener.open(prepared, timeout=timeout) as response:
             data = response.read()
             entry.update(status=response.status, received_bytes=len(data))
             return data

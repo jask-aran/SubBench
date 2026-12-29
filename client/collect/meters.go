@@ -331,9 +331,6 @@ func claudeWindows(payload py.Value) []store.Window {
 		if value.Kind != py.Object || !ok {
 			continue
 		}
-		if used >= 0 && used <= 1 {
-			used *= 100
-		}
 		row := base
 		row.Window, row.Used, row.Resets, row.Minutes = alias[1], used, resetTime(value.First("resets_at", "resetsAt")), minutes(300)
 		if alias[1] == "weekly" {

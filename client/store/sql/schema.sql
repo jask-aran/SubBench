@@ -88,6 +88,7 @@ CREATE TABLE IF NOT EXISTS priced_points (
     -- takes it out.
     scoped_cost_usd  REAL NOT NULL DEFAULT 0,
     allowance_percent REAL,
+    import_id        INTEGER,
     PRIMARY KEY (provider, account_key, window, observed_at)
 );
 
@@ -185,3 +186,7 @@ CREATE INDEX IF NOT EXISTS imports_account_lookup
 -- the sort: a month of observations took 294 seconds to price and now takes about one.
 CREATE INDEX IF NOT EXISTS imports_seen_lookup
     ON imports(provider, account_id, COALESCE(last_seen_at, imported_at));
+-- Holds every column that finding the imports around a reading needs. Without it, that
+-- search reads past each stored report to reach last_seen_at.
+CREATE INDEX IF NOT EXISTS imports_span_lookup
+    ON imports(provider, account_id, imported_at, last_seen_at);

@@ -70,3 +70,29 @@ def test_no_observations_is_reported_not_crashed():
     fit = solve([], provider="codex")
     assert not fit.sufficient
     assert fit.models == []
+
+
+def test_two_very_different_weights_are_both_recovered():
+    """Weights are about 1e-7 percent per token, so the fit must not stop on a fixed step size."""
+    true = {"cheap": 5e-7, "dear": 2e-6}
+    rows = [window(quota=sum(true[model] * count for model, count in tokens.items()), **tokens)
+            for tokens in ({"cheap": 1e6 * (7 * i % 90 + 1), "dear": 1e6 * (5 * i % 19 + 1)} for i in range(30))]
+    fit = solve(rows, provider="codex")
+    assert fit.sufficient
+    for model, weight in zip(fit.models, fit.weights):
+        assert abs(weight / true[model] - 1) < 1e-6
+
+
+def test_windows_that_reset_together_keep_their_own_tokens():
+    from types import SimpleNamespace
+
+    from subbench.weights import observations_from_windows
+
+    reset = "2026-11-16T19:00:00+00:00"
+    mix = [{"provider": "claude", "account_id": "a", "window": name, "resets_at": reset, "model": model, "total_tokens": count}
+           for name, model, count in (("weekly", "claude-opus-5-5", 90), ("weekly", "claude-fable-5-2", 10),
+                                      ("weekly_fable", "claude-fable-5-2", 10))]
+    estimates = [SimpleNamespace(provider="claude", account_id="a", window=name, reset_key=reset, covered_quota_percent=5.0)
+                 for name in ("weekly", "weekly_fable")]
+    assert [row["tokens"] for row in observations_from_windows(estimates, mix)] == [
+        {"claude-opus-5-5": 90.0, "claude-fable-5-2": 10.0}, {"claude-fable-5-2": 10.0}]

@@ -19,6 +19,7 @@ and is noise. `solve` reports insufficiency rather than guessing.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
 
@@ -70,26 +71,29 @@ def _solve_nnls(rows: list[list[float]], targets: list[float], columns: int) -> 
     # constraint can be applied at every step.
     ata = [[sum(row[i] * row[j] for row in rows) for j in range(columns)] for i in range(columns)]
     atb = [sum(row[i] * target for row, target in zip(rows, targets)) for i in range(columns)]
-    scale = max((ata[i][i] for i in range(columns)), default=0.0)
-    if scale <= 0:
+    if not any(ata[i][i] > 0 for i in range(columns)):
         return weights, float("inf")
-    step = 1.0 / (scale * columns)
+    # Each weight has its own step, and convergence is judged in quota percent. A weight is
+    # about 1e-7 percent per token, so a fixed limit on its own change stopped at once.
+    limit = CONVERGENCE * math.sqrt(sum(target * target for target in targets))
 
     for _ in range(MAX_ITERATIONS):
         moved = 0.0
         for i in range(columns):
+            if ata[i][i] <= 0:
+                continue
             gradient = sum(ata[i][j] * weights[j] for j in range(columns)) - atb[i]
-            updated = max(0.0, weights[i] - step * gradient)
-            moved = max(moved, abs(updated - weights[i]))
+            updated = max(0.0, weights[i] - gradient / ata[i][i])
+            moved = max(moved, abs(updated - weights[i]) * math.sqrt(ata[i][i]))
             weights[i] = updated
-        if moved < CONVERGENCE:
+        if moved < limit:
             break
 
     residual = 0.0
     for row, target in zip(rows, targets):
         predicted = sum(row[i] * weights[i] for i in range(columns))
         residual += (predicted - target) ** 2
-    return weights, residual ** 0.5
+    return weights, math.sqrt(residual)
 
 
 def solve(observations: Iterable[Mapping[str, Any]], *, provider: str) -> WeightFit:
@@ -158,10 +162,11 @@ def observations_from_windows(
         by_series.setdefault((str(row["provider"]), row.get("account_id")), []).append(key)
     clusters = {series: _cluster_resets(keys) for series, keys in by_series.items()}
 
-    tokens: dict[tuple[str, str | None, str], dict[str, float]] = {}
+    # By window: a weekly limit, a scoped limit and a five-hour limit can reset together.
+    tokens: dict[tuple[str, str | None, str, str], dict[str, float]] = {}
     for row in rows:
         series = (str(row["provider"]), row.get("account_id"))
-        key = (series[0], series[1], clusters[series][row["_reset_key"]])
+        key = (*series, str(row["window"]), clusters[series][row["_reset_key"]])
         model = str(row["model"])
         # Two agents' rows for one window are separate observations of the same tokens
         # only if they are the same machine; take the larger rather than summing, since
@@ -171,7 +176,7 @@ def observations_from_windows(
 
     observations = []
     for estimate in estimates:
-        key = (estimate.provider, estimate.account_id, estimate.reset_key)
+        key = (estimate.provider, estimate.account_id, estimate.window, estimate.reset_key)
         counts = tokens.get(key)
         if not counts:
             continue

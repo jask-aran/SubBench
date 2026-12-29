@@ -253,11 +253,11 @@ func Reports(db *store.DB) (*py.Dict, error) {
 
 	type windowOf struct {
 		account
-		resets string
+		window, resets string // a weekly limit and a scoped limit inside it reset together
 	}
 	totals := map[windowOf]int64{}
 	of := func(m *store.Mix) windowOf {
-		w := windowOf{account: ownerOf(m)}
+		w := windowOf{account: ownerOf(m), window: m.Window}
 		if m.Resets != nil {
 			w.resets = *m.Resets
 		}

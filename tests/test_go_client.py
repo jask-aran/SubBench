@@ -184,10 +184,11 @@ def _history(db: sqlite3.Connection, seed: int, days: int = 24) -> None:
                                                                        for name, cost in sorted(models.items())]}
                                      for day, models in sorted(by_day.items())[-9:]]}
                 seen = (moment - timedelta(seconds=rng.choice([1, 40, 900, 2400]))).isoformat()
+                until = (moment + timedelta(minutes=rng.choice([0, 0, 3, 50, 300]))).isoformat()
                 cursor = db.execute(
                     "INSERT INTO imports (imported_at, provider, report, account_id, payload_sha256, raw_json, last_seen_at) "
                     "VALUES (?, ?, 'daily', ?, ?, ?, ?)", (seen, provider, account_id, f"{seed}{provider}{account}{moment}",
-                                                          json.dumps(payload), seen if rng.random() < 0.9 else None))
+                                                          json.dumps(payload), rng.choice([seen, seen, until, None])))
                 db.executemany(
                     "INSERT INTO usage_rows (import_id, provider, report, period_start, model, input_tokens, cached_input_tokens, "
                     "cache_write_tokens, cache_read_tokens, output_tokens, reasoning_output_tokens, reported_cost_usd, source_path) "
@@ -236,7 +237,7 @@ def test_reports(client, tmp_path, seed):
     db.commit()
     db.close()
     shutil.copy(*paths)
-    env = _env(tmp_path)
+    env = _env(tmp_path, TZ=["Australia/Sydney", "America/Los_Angeles", "UTC", "Asia/Kolkata"][seed % 4])
     for day in (15, 25, 60):
         at = (START + timedelta(days=day, hours=1, minutes=seed)).isoformat()
         go = _out([client, "--database", paths[1], "_reports", at], env).splitlines()

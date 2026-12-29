@@ -119,6 +119,8 @@ const (
 	importMark   = "priced_points.import_watermark"
 	importIDMark = "priced_points.import_id_watermark"
 	scopesKey    = "priced_points.scopes"
+	pricingKey   = "priced_points.pricing"
+	pricing      = "2" // how readings are priced; a change prices every one again
 	scopedModels = `EXISTS (SELECT 1 FROM temp.subbench_scopes sc
 		WHERE instr('-' || lower(u.model) || '-', '-' || replace(sc.scope, '_', '-') || '-') > 0)`
 )
@@ -155,26 +157,6 @@ func loadScopes(tx *sql.Tx) (string, error) {
 	return strings.Join(scopes, ","), nil
 }
 
-func fillScopedCost(tx *sql.Tx, since string) error {
-	if err := run(tx, "DROP TABLE IF EXISTS temp.unpriced_ids"); err != nil {
-		return err
-	}
-	// SQLite takes no parameters in CREATE TABLE AS under every driver; the date is ours.
-	if _, err := tx.Exec(`CREATE TEMP TABLE unpriced_ids AS
-		SELECT e.id FROM entitlement_snapshots e WHERE e.observed_at >= ?
-		 AND e.provider IN (SELECT DISTINCT provider FROM entitlement_snapshots WHERE substr(window, 1, 7) = 'weekly_')`, since); err != nil {
-		return err
-	}
-	return run(tx,
-		"DROP TABLE IF EXISTS temp.scoped_prices",
-		"CREATE TEMP TABLE scoped_prices AS "+statement("price_unpriced")+`
-		 SELECT p.provider, COALESCE(p.account_id, '') AS account_key, p.window, p.observed_at, p.scoped_cost_usd FROM priced p`,
-		`UPDATE priced_points SET scoped_cost_usd = s.scoped_cost_usd FROM temp.scoped_prices s
-		  WHERE priced_points.provider = s.provider AND priced_points.account_key = s.account_key
-		    AND priced_points.window = s.window AND priced_points.observed_at = s.observed_at`,
-		"DROP TABLE IF EXISTS temp.scoped_prices", "DROP TABLE IF EXISTS temp.unpriced_ids")
-}
-
 // Refresh prices the readings not priced yet, and prices again those whose import moved.
 // subbench/store.py refresh_priced_points explains each step.
 func Refresh(db *DB) error {
@@ -200,57 +182,68 @@ func Refresh(db *DB) error {
 		if err != nil {
 			return err
 		}
+		since := "~" // after every timestamp: only what is not priced yet
 		if marks[scopesKey] != scopes {
 			var first sql.NullString
 			if err := tx.QueryRow("SELECT MIN(DATE(u.period_start)) FROM usage_rows u WHERE u.model IS NOT NULL AND " + scopedModels).Scan(&first); err != nil {
 				return err
 			}
 			if first.Valid {
-				if err := fillScopedCost(tx, first.String); err != nil {
-					return err
-				}
+				since = first.String
 			}
-			if err := SetMeta(tx, scopesKey, scopes); err != nil {
-				return err
-			}
+		}
+		if marks[pricingKey] != pricing {
+			since = ""
 		}
 		highest, _ := strconv.ParseInt(marks[importIDMark], 10, 64)
-		if _, err := tx.Exec(`DELETE FROM priced_points WHERE rowid IN (
-			SELECT p.rowid FROM imports i
-			  JOIN priced_points p ON p.provider = i.provider AND p.account_key = COALESCE(i.account_id, '')
-			 WHERE (COALESCE(i.last_seen_at, i.imported_at) > ? OR i.id > ?)
-			   AND COALESCE(i.last_seen_at, i.imported_at) <= p.observed_at
-			   AND COALESCE(i.last_seen_at, i.imported_at) > p.import_seen_at)`, marks[importMark], highest); err != nil {
-			return err
-		}
-		if err := run(tx, "DROP TABLE IF EXISTS temp.unpriced_ids", statement("unpriced_ids")); err != nil {
-			return err
-		}
-		var pending int
-		if err := tx.QueryRow("SELECT COUNT(*) FROM unpriced_ids").Scan(&pending); err != nil {
-			return err
-		}
-		if pending > 0 {
-			if _, err := tx.Exec(statement("price_unpriced") + `
-				INSERT OR REPLACE INTO priced_points (provider, account_key, window, observed_at, account_id, used_percent, resets_at,
-				  duration_minutes, plan, cost_usd, cost_age_minutes, import_seen_at, scoped_cost_usd, allowance_percent)
-				SELECT p.provider, COALESCE(p.account_id, ''), p.window, p.observed_at, p.account_id, p.used_percent, p.resets_at,
-				       p.duration_minutes, p.plan, p.cost_usd, p.cost_age_minutes, p.import_seen_at, p.scoped_cost_usd, p.allowance_percent
-				  FROM priced p WHERE p.import_seen_at IS NOT NULL`); err != nil {
+		if since != "" {
+			if _, err := tx.Exec(`DELETE FROM priced_points WHERE rowid IN (
+				SELECT p.rowid FROM imports i
+				  JOIN priced_points p ON p.provider = i.provider AND p.account_key = COALESCE(i.account_id, '')
+				  LEFT JOIN imports used ON used.id = p.import_id
+				 WHERE (COALESCE(i.last_seen_at, i.imported_at) > ? OR i.id > ?)
+				   AND i.imported_at <= p.observed_at
+				   AND (MIN(COALESCE(i.last_seen_at, i.imported_at), p.observed_at) > p.import_seen_at
+				        OR (COALESCE(i.last_seen_at, i.imported_at) >= p.observed_at
+				            AND p.import_seen_at = p.observed_at AND i.imported_at > used.imported_at)))`, marks[importMark], highest); err != nil {
 				return err
 			}
 		}
-		if err := run(tx, "DROP TABLE IF EXISTS temp.unpriced_ids"); err != nil {
+		clean := []string{"DROP TABLE IF EXISTS temp.unpriced_ids", "DROP TABLE IF EXISTS temp.covering_imports"}
+		if err := run(tx, append(clean, statement("unpriced_table"))...); err != nil {
+			return err
+		}
+		added, err := tx.Exec(statement("unpriced_ids"), since)
+		if err != nil {
+			return err
+		}
+		if pending, err := added.RowsAffected(); err != nil {
+			return err
+		} else if pending > 0 {
+			if err := run(tx, "CREATE INDEX temp.unpriced_lookup ON unpriced_ids(provider, account_id, observed_at)",
+				statement("covering_table"), statement("covering"), statement("price_unpriced")+`
+				INSERT OR REPLACE INTO priced_points (provider, account_key, window, observed_at, account_id, used_percent, resets_at,
+				  duration_minutes, plan, cost_usd, cost_age_minutes, import_seen_at, scoped_cost_usd, allowance_percent, import_id)
+				SELECT p.provider, COALESCE(p.account_id, ''), p.window, p.observed_at, p.account_id, p.used_percent, p.resets_at,
+				       p.duration_minutes, p.plan, p.cost_usd, p.cost_age_minutes, p.import_seen_at, p.scoped_cost_usd,
+				       p.allowance_percent, p.import_id
+				  FROM priced p`); err != nil {
+				return err
+			}
+		}
+		if err := run(tx, clean...); err != nil {
 			return err
 		}
 		var mark string
 		if err := tx.QueryRow(`SELECT COALESCE(MAX(COALESCE(last_seen_at, imported_at)), ''), COALESCE(MAX(id), 0) FROM imports`).Scan(&mark, &highest); err != nil {
 			return err
 		}
-		if err := SetMeta(tx, importMark, mark); err != nil {
-			return err
+		for _, m := range [][2]string{{importMark, mark}, {importIDMark, strconv.FormatInt(highest, 10)}, {scopesKey, scopes}, {pricingKey, pricing}} {
+			if err := SetMeta(tx, m[0], m[1]); err != nil {
+				return err
+			}
 		}
-		return SetMeta(tx, importIDMark, strconv.FormatInt(highest, 10))
+		return nil
 	})
 }
 

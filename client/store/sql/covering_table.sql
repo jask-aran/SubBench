@@ -1,0 +1,1 @@
+CREATE TEMP TABLE covering_imports (id INTEGER PRIMARY KEY, import_id INTEGER, imported_at TEXT)

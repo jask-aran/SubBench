@@ -17,8 +17,8 @@ from ..timeseries import detect_regime_changes, rolling_values, window_history
 from .assemble import IMPORT_DAYS_SQL, SNAPSHOTS_SQL, assemble_points
 from .confidence import annotate, classify
 
-# Mirrors store.PRICED_WINDOWS_SQL, adapted for the agent-scoped D1 tables. Kept as one
-# statement so the numerator rules stay in a single place per storage backend.
+# An older form of the store's pricing, for the agent-scoped D1 tables. The Worker does not
+# run it: each collector prices its own readings and sends the result.
 REGRESSION_POINTS_SQL = """
 WITH scoped AS (
     SELECT e.agent_id, e.provider, e.account_id, e.account_key, e.window, e.observed_at,

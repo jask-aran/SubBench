@@ -134,7 +134,7 @@ func request(c call) ([]byte, error) {
 		// No connection outlives its request: the process is about to end.
 		Transport: &http.Transport{Proxy: http.ProxyFromEnvironment, DisableKeepAlives: true, DisableCompression: true},
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
-			if next.URL.Hostname() != host || len(via) > 5 {
+			if next.URL.Scheme != target.Scheme || next.URL.Host != target.Host || len(via) > 5 {
 				return http.ErrUseLastResponse
 			}
 			return nil

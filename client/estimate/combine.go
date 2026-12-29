@@ -463,12 +463,12 @@ func observations(estimates []*Estimate, mix []store.Mix) []observation {
 	}
 	type window struct {
 		account
-		reset string
+		name, reset string // limits of different lengths can reset together
 	}
 	tokens := map[window]map[string]float64{}
 	for i := range mix {
 		owner := ownerOf(&mix[i])
-		w := window{owner, clusters[owner][key(&mix[i])]}
+		w := window{owner, mix[i].Window, clusters[owner][key(&mix[i])]}
 		if tokens[w] == nil {
 			tokens[w] = map[string]float64{}
 		}
@@ -476,7 +476,7 @@ func observations(estimates []*Estimate, mix []store.Mix) []observation {
 	}
 	var out []observation
 	for _, e := range estimates {
-		if counts := tokens[window{account{e.Provider, e.Account}, e.Reset}]; len(counts) > 0 {
+		if counts := tokens[window{account{e.Provider, e.Account}, e.Window, e.Reset}]; len(counts) > 0 {
 			out = append(out, observation{e.Provider, e.Covered, counts})
 		}
 	}
@@ -563,21 +563,20 @@ func nnls(rows [][]float64, targets []float64, n int) ([]float64, float64) {
 		return s.Total()
 	}
 	ata, atb := make([][]float64, n), make([]float64, n)
-	scale := 0.0
+	any := false
 	for i := range n {
 		ata[i] = make([]float64, n)
 		for j := range n {
 			ata[i][j] = product(func(r int) float64 { return rows[r][i] * rows[r][j] })
 		}
 		atb[i] = product(func(r int) float64 { return rows[r][i] * targets[r] })
-		if i == 0 || ata[i][i] > scale {
-			scale = ata[i][i]
-		}
+		any = any || ata[i][i] > 0
 	}
-	if scale <= 0 {
+	if !any {
 		return weights, math.Inf(1)
 	}
-	step := 1 / (scale * float64(n))
+	// Each weight has its own step, and convergence is judged in quota percent.
+	limit := 1e-10 * math.Sqrt(product(func(r int) float64 { return targets[r] * targets[r] }))
 	dot := func(row []float64) float64 {
 		var s py.Summer
 		for j := range n {
@@ -588,12 +587,15 @@ func nnls(rows [][]float64, targets []float64, n int) ([]float64, float64) {
 	for range 500 {
 		moved := 0.0
 		for i := range n {
+			if ata[i][i] <= 0 {
+				continue
+			}
 			gradient := dot(ata[i]) - atb[i]
-			updated := max(0, weights[i]-float64(step*gradient))
-			moved = max(moved, math.Abs(updated-weights[i]))
+			updated := max(0, weights[i]-float64(gradient/ata[i][i]))
+			moved = max(moved, float64(math.Abs(updated-weights[i])*math.Sqrt(ata[i][i])))
 			weights[i] = updated
 		}
-		if moved < 1e-10 {
+		if moved < limit {
 			break
 		}
 	}

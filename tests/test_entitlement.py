@@ -35,12 +35,13 @@ def test_normalise_codex_keeps_same_duration_levels_separate():
     assert [row.window for row in rows] == ["weekly", "weekly_secondary"]
 
 
-def test_normalise_claude_fractional_utilisation():
+def test_one_percent_is_not_read_as_all_of_the_limit():
+    """1 was taken as a fraction and stored as 100%, on every window that began."""
     rows = _normalise_claude({
-        "five_hour": {"utilization": 0.12, "resets_at": "2026-07-27T10:00:00Z"},
-        "seven_day": {"utilization": 0.34, "resets_at": "2026-08-01T10:00:00Z"},
+        "five_hour": {"utilization": 1.0, "resets_at": "2026-07-27T10:00:00Z"},
+        "seven_day": {"utilization": 0.5, "resets_at": "2026-08-01T10:00:00Z"},
     })
-    assert [(row.window, row.used_percent) for row in rows] == [("five_hour", 12.0), ("weekly", 34.0)]
+    assert [(row.window, row.used_percent) for row in rows] == [("five_hour", 1.0), ("weekly", 0.5)]
 
 
 def test_claude_plan_is_the_rate_limit_tier_not_the_subscription_family():

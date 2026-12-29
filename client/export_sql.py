@@ -23,8 +23,9 @@ def statements() -> dict[str, str]:
         store.model_mix(Recorder())
     finally:
         store.refresh_priced_points = original
-    return {"schema.sql": store.SCHEMA, "unpriced_ids.sql": store._UNPRICED_IDS_SQL,
-            "price_unpriced.sql": store._PRICE_UNPRICED_SQL, "model_mix.sql": captured[0]}
+    return {"schema.sql": store.SCHEMA, "unpriced_table.sql": store._UNPRICED_TABLE_SQL,
+            "unpriced_ids.sql": store._UNPRICED_IDS_SQL, "covering_table.sql": store._COVERING_TABLE_SQL,
+            "covering.sql": store._COVERING_SQL, "price_unpriced.sql": store._PRICE_UNPRICED_SQL, "model_mix.sql": captured[0]}
 
 
 if __name__ == "__main__":

@@ -56,8 +56,8 @@ OpenCode keeps its sessions in `$XDG_DATA_HOME/opencode/opencode.db` (by default
 assistant messages in that database whose credential is a ChatGPT OAuth login. The
 credential's account id selects the same Codex account as `~/.codex/auth.json`, so
 OpenCode usage is added to that account's usage report and paired with the Codex quota
-readings for the same time period. The message's UTC completion time gives the day and
-hour buckets; the model and token counts use the same pricing rules as Codex CLI
+readings for the same time period. The message's completion time gives the day (on this
+machine's clock) and the UTC hour; the model and token counts use the same pricing rules as Codex CLI
 rollouts. OpenCode's `output` excludes reasoning, so the Codex price is calculated on
 output plus reasoning, with reasoning recorded as the subset it is.
 
@@ -145,7 +145,12 @@ the original pure-Python estimator, kept in `tests/reference_estimator.py`.
 
 SubBench discards a usage report that is identical to the previous payload. The
 `imports.last_seen_at` column records when SubBench last confirmed a payload. This
-separates "unchanged" from "not collected".
+separates "unchanged" from "not collected". A quota reading is priced from the report that
+was current at that moment: one first seen before the reading and confirmed after it, or
+else the one confirmed last before it.
+
+The days in a usage report are days on this machine's clock. SubBench puts the start and the
+end of each quota window on the same clock before it selects the days inside the window.
 
 SubBench rounds each reset time to the nearest minute. A provider reports a stable reset
 boundary that moves by a few seconds between reads. SubBench then groups reset times that

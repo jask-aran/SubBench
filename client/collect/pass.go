@@ -318,8 +318,8 @@ func (p *Pass) attributeOpenCode(reader *usage.Reader, events []usage.Event, acc
 		}
 	}
 	rows, err := p.DB.Query(`SELECT observed_at, window,
-		COALESCE(DATE(resets_at, '-' || COALESCE(duration_minutes, CASE window WHEN 'five_hour' THEN 300 ELSE 10080 END) || ' minutes'), ''),
-		COALESCE(DATE(resets_at), '9999') FROM entitlement_snapshots
+		COALESCE(DATE(resets_at, '-' || COALESCE(duration_minutes, CASE window WHEN 'five_hour' THEN 300 ELSE 10080 END) || ' minutes', 'localtime'), ''),
+		COALESCE(DATE(resets_at, 'localtime'), '9999') FROM entitlement_snapshots
 		WHERE provider = 'codex' AND account_id IS ? AND observed_at < ? ORDER BY observed_at`, nullable(account), cutover)
 	if err != nil {
 		return 0, err

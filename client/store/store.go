@@ -112,6 +112,7 @@ func (db *DB) migrate() error {
 		{"entitlement_snapshots", "allowance_percent", "REAL"},
 		{"priced_points", "scoped_cost_usd", "REAL NOT NULL DEFAULT 0"},
 		{"priced_points", "allowance_percent", "REAL"},
+		{"priced_points", "import_id", "INTEGER"},
 	} {
 		ok, err := hasColumn(db, add[0], add[1])
 		if err != nil {

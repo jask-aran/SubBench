@@ -401,7 +401,10 @@ def _data(db, args) -> int:
                   "Take a copy first with `subbench data backup <path>`, then pass --yes.", file=sys.stderr)
             return 2
         with db:
-            for table in ("entitlement_snapshots", "usage_rows", "imports", "accounts", "push_state"):
+            # Every table: a priced reading or a saved estimate left behind would still be used.
+            db.execute("BEGIN")
+            db.execute("PRAGMA defer_foreign_keys = ON")
+            for (table,) in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").fetchall():
                 db.execute(f"DELETE FROM {table}")
         db.execute("VACUUM")
         print("Every observation deleted. Collection starts again from the next reading.")
