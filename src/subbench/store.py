@@ -99,6 +99,7 @@ CREATE TABLE IF NOT EXISTS priced_points (
     -- takes it out.
     scoped_cost_usd  REAL NOT NULL DEFAULT 0,
     allowance_percent REAL,
+    import_id        INTEGER,
     PRIMARY KEY (provider, account_key, window, observed_at)
 );
 
@@ -196,6 +197,10 @@ CREATE INDEX IF NOT EXISTS imports_account_lookup
 -- the sort: a month of observations took 294 seconds to price and now takes about one.
 CREATE INDEX IF NOT EXISTS imports_seen_lookup
     ON imports(provider, account_id, COALESCE(last_seen_at, imported_at));
+-- Holds every column that finding the imports around a reading needs. Without it, that
+-- search reads past each stored report to reach last_seen_at.
+CREATE INDEX IF NOT EXISTS imports_span_lookup
+    ON imports(provider, account_id, imported_at, last_seen_at);
 """
 
 
@@ -277,6 +282,8 @@ def _migrate(db: sqlite3.Connection) -> None:
         db.execute("ALTER TABLE priced_points ADD COLUMN scoped_cost_usd REAL NOT NULL DEFAULT 0")
     if not _has_column(db, "priced_points", "allowance_percent"):
         db.execute("ALTER TABLE priced_points ADD COLUMN allowance_percent REAL")
+    if not _has_column(db, "priced_points", "import_id"):
+        db.execute("ALTER TABLE priced_points ADD COLUMN import_id INTEGER")
 
 
 def _rebuild_entitlement_snapshots(db: sqlite3.Connection) -> None:
@@ -530,35 +537,62 @@ def apply_usage_adjustments(
 # depend on the days being valued and nothing else. The window opens mid-day, so the
 # first day carries some pre-window spend; that offset is constant within a window
 # and cancels in every pairwise difference.
-_PRICED_WINDOWS_TEMPLATE = """
-    WITH scoped AS (
+#
+# The days in a report are days on this machine's clock, so the window's bounds are too.
+# With UTC bounds, spend after local midnight fell on a day outside its own window.
+_WINDOW_DATES = """
+               DATE({row}.resets_at, '-' || COALESCE(
+                   {row}.duration_minutes,
+                   CASE {row}.window WHEN 'five_hour' THEN 300 ELSE 10080 END
+               ) || ' minutes', 'localtime') AS window_start_date,
+               DATE({row}.resets_at, 'localtime') AS window_end_date"""
+
+# The readings to price: those not priced yet, and all of them from a given moment on.
+# Naming them first, by index lookups alone, is what makes a refresh cheap.
+_UNPRICED_TABLE_SQL = """
+    CREATE TEMP TABLE unpriced_ids (id INTEGER PRIMARY KEY, provider TEXT, account_id TEXT, observed_at TEXT)"""
+_UNPRICED_IDS_SQL = """
+    INSERT INTO unpriced_ids
+    SELECT e.id, e.provider, e.account_id, e.observed_at FROM entitlement_snapshots e
+     WHERE e.observed_at >= ? OR NOT EXISTS (
+         SELECT 1 FROM priced_points q
+          WHERE q.provider = e.provider
+            AND q.account_key = COALESCE(e.account_id, '')
+            AND q.window = e.window
+            AND q.observed_at = e.observed_at
+     )"""
+
+# The import that was current at each of those readings. An import first seen before the
+# reading and confirmed after it had the same contents throughout, so it is exact there.
+# Only last_seen_at is kept, so without this rule each later confirmation of an unchanged
+# report took it away from the readings before it, and an older report priced them.
+_COVERING_TABLE_SQL = "CREATE TEMP TABLE covering_imports (id INTEGER PRIMARY KEY, import_id INTEGER, imported_at TEXT)"
+_COVERING_SQL = """
+    INSERT INTO covering_imports
+    SELECT n.id, i.id, MAX(i.imported_at)
+      FROM imports i CROSS JOIN unpriced_ids n
+        ON n.provider = i.provider AND n.account_id IS i.account_id
+       AND n.observed_at BETWEEN i.imported_at AND i.last_seen_at
+     GROUP BY n.id"""
+
+_PRICE_UNPRICED_SQL = """
+    WITH matched AS (
         SELECT e.provider, e.account_id, e.window, e.observed_at, e.used_percent,
                e.resets_at, e.duration_minutes, e.plan, e.allowance_percent,
-               -- Both columns must describe the same row, so pick that row once by the
-               -- moment its contents were last confirmed, and measure the age of that
-               -- same confirmation. Ranking by imported_at while ageing by last_seen_at
-               -- would let the age describe an import that was not the one priced.
-               (SELECT i.id FROM imports i
-                 WHERE i.provider = e.provider AND i.account_id IS e.account_id
-                   AND COALESCE(i.last_seen_at, i.imported_at) <= e.observed_at
-                 ORDER BY COALESCE(i.last_seen_at, i.imported_at) DESC LIMIT 1) AS import_id,
-               (SELECT (unixepoch(e.observed_at)
-                        - unixepoch(COALESCE(i.last_seen_at, i.imported_at))) / 60.0
-                  FROM imports i
-                 WHERE i.provider = e.provider AND i.account_id IS e.account_id
-                   AND COALESCE(i.last_seen_at, i.imported_at) <= e.observed_at
-                 ORDER BY COALESCE(i.last_seen_at, i.imported_at) DESC LIMIT 1) AS cost_age_minutes,
-               (SELECT COALESCE(i.last_seen_at, i.imported_at) FROM imports i
-                 WHERE i.provider = e.provider AND i.account_id IS e.account_id
-                   AND COALESCE(i.last_seen_at, i.imported_at) <= e.observed_at
-                 ORDER BY COALESCE(i.last_seen_at, i.imported_at) DESC LIMIT 1) AS import_seen_at,
-               DATE(e.resets_at, '-' || COALESCE(
-                   e.duration_minutes,
-                   CASE e.window WHEN 'five_hour' THEN 300 ELSE 10080 END
-               ) || ' minutes') AS window_start_date,
-               DATE(e.resets_at) AS window_end_date
-        FROM entitlement_snapshots e
-        {unpriced_only}
+               -- Without a covering import, the one confirmed last before the reading.
+               COALESCE((SELECT c.import_id FROM covering_imports c WHERE c.id = e.id),
+                        (SELECT i.id FROM imports i
+                          WHERE i.provider = e.provider AND i.account_id IS e.account_id
+                            -- The + lets the index on this expression serve the comparison.
+                            AND COALESCE(i.last_seen_at, i.imported_at) <= +e.observed_at
+                          ORDER BY COALESCE(i.last_seen_at, i.imported_at) DESC LIMIT 1)) AS import_id,
+{window_dates}
+          FROM unpriced_ids n JOIN entitlement_snapshots e ON e.id = n.id
+    ), scoped AS MATERIALIZED (  -- or SQLite finds the import again for every usage row
+        SELECT m.*, MIN(COALESCE(i.last_seen_at, i.imported_at), m.observed_at) AS import_seen_at,
+               (unixepoch(m.observed_at)
+                - unixepoch(MIN(COALESCE(i.last_seen_at, i.imported_at), m.observed_at))) / 60.0 AS cost_age_minutes
+          FROM matched m JOIN imports i ON i.id = m.import_id
     ), priced AS (
         SELECT s.*,
                (CASE WHEN substr(s.window, 1, 7) = 'weekly_' THEN
@@ -593,9 +627,8 @@ _PRICED_WINDOWS_TEMPLATE = """
                    AND {in_window})
                END AS scoped_cost_usd
           FROM scoped s
-         WHERE s.import_id IS NOT NULL
     )
-""".replace("{in_window}", """(
+""".replace("{window_dates}", _WINDOW_DATES.replace("{row}", "e")).replace("{in_window}", """(
                             (s.window_start_date IS NULL OR DATE(u.period_start) >= s.window_start_date)
                         AND (s.window_end_date IS NULL OR DATE(u.period_start) <= s.window_end_date))""").replace(
     # A model's own cost is on its breakdown row only when the day's total has none. Otherwise
@@ -605,31 +638,6 @@ _PRICED_WINDOWS_TEMPLATE = """
                        CAST(json_extract((SELECT i.raw_json FROM imports i WHERE i.id = u.import_id),
                                          u.source_path || '.cost') AS REAL),
                        0.0)""")
-
-# Every reading, for callers that summarise the lot.
-PRICED_WINDOWS_SQL = _PRICED_WINDOWS_TEMPLATE.format(unpriced_only="")
-
-# Only the readings not priced yet. The filter belongs inside the query rather than after
-# it: pricing every reading and then discarding the ones already stored costs the same as
-# not having stored them.
-_UNPRICED_ONLY = """
-        WHERE e.id IN (SELECT id FROM unpriced_ids)"""
-
-# Which readings still need pricing, decided by index lookups alone. Naming them first and
-# pricing only those is what makes a refresh cheap: leaving the test inside the pricing
-# query let SQLite run the import lookup and the usage sum for every reading before
-# discarding the ones already stored.
-_UNPRICED_IDS_SQL = """
-    CREATE TEMP TABLE unpriced_ids AS
-    SELECT e.id FROM entitlement_snapshots e
-     WHERE NOT EXISTS (
-         SELECT 1 FROM priced_points q
-          WHERE q.provider = e.provider
-            AND q.account_key = COALESCE(e.account_id, '')
-            AND q.window = e.window
-            AND q.observed_at = e.observed_at
-     )"""
-_PRICE_UNPRICED_SQL = _PRICED_WINDOWS_TEMPLATE.format(unpriced_only=_UNPRICED_ONLY)
 
 
 # Defined with the estimator so the server can import it without dragging in this
@@ -679,13 +687,18 @@ _IMPORT_ID_WATERMARK = "priced_points.import_id_watermark"
 # Columns of priced_points, in the order the pricing query produces them.
 _PRICED_COLUMNS = (
     "provider, account_key, window, observed_at, account_id, used_percent, resets_at, "
-    "duration_minutes, plan, cost_usd, cost_age_minutes, import_seen_at, scoped_cost_usd, allowance_percent"
+    "duration_minutes, plan, cost_usd, cost_age_minutes, import_seen_at, scoped_cost_usd, allowance_percent, import_id"
 )
 
 # Remembers which scopes priced_points was priced with. A new scope (the first reading of
 # a new sub-limit) changes the scoped spend of readings already priced, so they are priced
 # again once.
 _SCOPES_KEY = "priced_points.scopes"
+
+# How readings are priced. Change it when the pricing changes, and every reading is priced
+# again once. A reading whose import was pruned keeps the price it has.
+_PRICING_KEY = "priced_points.pricing"
+_PRICING = "2"
 
 
 def _load_scopes(db: sqlite3.Connection) -> list[str]:
@@ -702,72 +715,38 @@ def _load_scopes(db: sqlite3.Connection) -> list[str]:
     return scopes
 
 
-def _fill_scoped_cost(db: sqlite3.Connection, since: str) -> None:
-    """Price the scoped spend of the readings already priced since a date, and nothing else."""
-    db.execute("DROP TABLE IF EXISTS temp.unpriced_ids")
-    db.execute(
-        """CREATE TEMP TABLE unpriced_ids AS
-           SELECT e.id FROM entitlement_snapshots e
-            WHERE e.observed_at >= ?
-              AND e.provider IN (SELECT DISTINCT provider FROM entitlement_snapshots
-                                  WHERE substr(window, 1, 7) = 'weekly_')""",
-        (since,),
-    )
-    db.execute("DROP TABLE IF EXISTS temp.scoped_prices")
-    db.execute(
-        f"""CREATE TEMP TABLE scoped_prices AS {_PRICE_UNPRICED_SQL}
-            SELECT p.provider, COALESCE(p.account_id, '') AS account_key, p.window, p.observed_at,
-                   p.scoped_cost_usd
-              FROM priced p"""
-    )
-    db.execute(
-        """UPDATE priced_points SET scoped_cost_usd = s.scoped_cost_usd
-             FROM temp.scoped_prices s
-            WHERE priced_points.provider = s.provider AND priced_points.account_key = s.account_key
-              AND priced_points.window = s.window AND priced_points.observed_at = s.observed_at"""
-    )
-    db.execute("DROP TABLE IF EXISTS temp.scoped_prices")
-    db.execute("DROP TABLE IF EXISTS temp.unpriced_ids")
-
-
 def refresh_priced_points(db: sqlite3.Connection) -> tuple[int, int]:
     """Price the readings that are not priced yet, and re-price the few that changed.
 
     Returns how many rows were dropped as stale and how many were added. Readings are only
     ever appended, so in the steady state this prices the handful collected since the last
-    call rather than all of them again.
+    call rather than all of them again. The result does not depend on when it is called:
+    pricing everything again from the start gives the same rows.
     """
     with db:
-        # An import whose last_seen_at moved forward is now the current one for readings it
-        # was not current for before. Those readings, and only those, are priced again.
-        #
-        # Driven by the imports rather than by the readings. Asking every stored reading
-        # whether some import overtook it scanned the whole table for an answer that is
-        # almost always no; only an import seen since the last refresh can overtake
-        # anything, and moving last_seen_at forward sets it to now, so nothing that
-        # changed can sit below the mark.
         marks = {row["key"]: row["value"] for row in db.execute("SELECT key, value FROM meta")}
+        since = "~"  # after every timestamp: only what is not priced yet
         scopes = ",".join(_load_scopes(db))
         if marks.get(_SCOPES_KEY, "") != scopes:
             # A new scope changes the scoped spend of the readings priced since its models
-            # were first used, and of no reading before that day. Only that column is
-            # filled in. Pricing those readings again from scratch would also move their
-            # cost: an import confirmed again later is no longer eligible for a reading it
-            # priced, so a fresh price can pick an older import than the cached one did.
+            # were first used, and of no reading before that day.
             first = db.execute(
                 """SELECT MIN(DATE(u.period_start)) FROM usage_rows u
                     WHERE u.model IS NOT NULL AND EXISTS (
                         SELECT 1 FROM temp.subbench_scopes sc
                          WHERE instr('-' || lower(u.model) || '-', '-' || replace(sc.scope, '_', '-') || '-') > 0)"""
             ).fetchone()[0]
-            if first is not None:
-                _fill_scoped_cost(db, first)
-            db.execute(
-                "INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-                (_SCOPES_KEY, scopes),
-            )
-        seen_before = marks.get(_IMPORT_WATERMARK, "")
-        id_before = int(marks.get(_IMPORT_ID_WATERMARK, 0) or 0)
+            since = first or since
+        if marks.get(_PRICING_KEY) != _PRICING:
+            since = ""
+        # An import that is new, or was confirmed again, is now the current one for readings
+        # it was not current for before. Those readings, and only those, are priced again.
+        #
+        # Driven by the imports rather than by the readings. Asking every stored reading
+        # whether some import overtook it scanned the whole table for an answer that is
+        # almost always no; only an import seen since the last refresh can overtake
+        # anything, and moving last_seen_at forward sets it to now, so nothing that
+        # changed can sit below the mark.
         stale = db.execute(
             """DELETE FROM priced_points WHERE rowid IN (
                    SELECT p.rowid
@@ -775,28 +754,35 @@ def refresh_priced_points(db: sqlite3.Connection) -> tuple[int, int]:
                      JOIN priced_points p
                        ON p.provider = i.provider
                       AND p.account_key = COALESCE(i.account_id, '')
+                     LEFT JOIN imports used ON used.id = p.import_id
                     WHERE (COALESCE(i.last_seen_at, i.imported_at) > ? OR i.id > ?)
-                      AND COALESCE(i.last_seen_at, i.imported_at) <= p.observed_at
-                      AND COALESCE(i.last_seen_at, i.imported_at) > p.import_seen_at
+                      AND i.imported_at <= p.observed_at
+                      AND (MIN(COALESCE(i.last_seen_at, i.imported_at), p.observed_at) > p.import_seen_at
+                           OR (COALESCE(i.last_seen_at, i.imported_at) >= p.observed_at
+                               AND p.import_seen_at = p.observed_at AND i.imported_at > used.imported_at))
                )""",
-            (seen_before, id_before),
-        ).rowcount
-        db.execute("DROP TABLE IF EXISTS temp.unpriced_ids")
-        db.execute(_UNPRICED_IDS_SQL)
-        pending = db.execute("SELECT COUNT(*) FROM unpriced_ids").fetchone()[0]
+            (marks.get(_IMPORT_WATERMARK, ""), int(marks.get(_IMPORT_ID_WATERMARK, 0) or 0)),
+        ).rowcount if since else 0
+        for table in ("unpriced_ids", "covering_imports"):
+            db.execute(f"DROP TABLE IF EXISTS temp.{table}")
+        db.execute(_UNPRICED_TABLE_SQL)
+        pending = db.execute(_UNPRICED_IDS_SQL, (since,)).rowcount
         added = 0
         if pending:
+            db.execute("CREATE INDEX temp.unpriced_lookup ON unpriced_ids(provider, account_id, observed_at)")
+            db.execute(_COVERING_TABLE_SQL)
+            db.execute(_COVERING_SQL)
             db.execute(
                 f"""{_PRICE_UNPRICED_SQL}
                 INSERT OR REPLACE INTO priced_points ({_PRICED_COLUMNS})
                 SELECT p.provider, COALESCE(p.account_id, ''), p.window, p.observed_at,
-                       p.account_id, p.used_percent, p.resets_at, p.duration_minutes, p.plan,
-                       p.cost_usd, p.cost_age_minutes, p.import_seen_at, p.scoped_cost_usd, p.allowance_percent
-                  FROM priced p
-                 WHERE p.import_seen_at IS NOT NULL"""
+                       p.account_id, p.used_percent, p.resets_at, p.duration_minutes, p.plan, p.cost_usd,
+                       p.cost_age_minutes, p.import_seen_at, p.scoped_cost_usd, p.allowance_percent, p.import_id
+                  FROM priced p"""
             )
             added = db.execute("SELECT changes()").fetchone()[0]
-        db.execute("DROP TABLE IF EXISTS temp.unpriced_ids")
+        for table in ("unpriced_ids", "covering_imports"):
+            db.execute(f"DROP TABLE IF EXISTS temp.{table}")
         watermark, highest_id = db.execute(
             "SELECT COALESCE(MAX(COALESCE(last_seen_at, imported_at)), ''), COALESCE(MAX(id), 0) "
             "FROM imports"
@@ -804,7 +790,8 @@ def refresh_priced_points(db: sqlite3.Connection) -> tuple[int, int]:
         db.executemany(
             "INSERT INTO meta (key, value) VALUES (?, ?) "
             "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            ((_IMPORT_WATERMARK, watermark), (_IMPORT_ID_WATERMARK, str(highest_id))),
+            ((_IMPORT_WATERMARK, watermark), (_IMPORT_ID_WATERMARK, str(highest_id)),
+             (_SCOPES_KEY, scopes), (_PRICING_KEY, _PRICING)),
         )
     return stale, added
 
@@ -828,28 +815,17 @@ def model_mix(
         where.append("p.account_id IS ?")
         params.append(account_id)
     where_clause = ("WHERE " + " AND ".join(where)) if where else ""
-    # Only the newest reading of each window matters here. Pricing all of them again
-    # through PRICED_WINDOWS_SQL took 8.6 s of a 9.8 s derive on 36k readings; the
-    # priced_points cache already holds them, so only ~600 newest readings need their
-    # import looked up. SQLite takes a bare column (duration_minutes) from the MAX row.
+    # The import that priced the newest reading of each window. SQLite takes the bare
+    # columns (duration_minutes, import_id) from the MAX row.
     refresh_priced_points(db)
     return list(db.execute(
         f"""WITH latest AS (
             SELECT p.provider, p.account_id, p.window, p.resets_at, p.duration_minutes,
-                   MAX(p.observed_at) AS observed_at
+                   p.import_id, MAX(p.observed_at) AS observed_at
             FROM priced_points p {where_clause}
             GROUP BY p.provider, p.account_id, p.window, p.resets_at
         ), chosen AS (
-            SELECT l.*,
-                   (SELECT i.id FROM imports i
-                     WHERE i.provider = l.provider AND i.account_id IS l.account_id
-                       AND COALESCE(i.last_seen_at, i.imported_at) <= l.observed_at
-                     ORDER BY COALESCE(i.last_seen_at, i.imported_at) DESC LIMIT 1) AS import_id,
-                   DATE(l.resets_at, '-' || COALESCE(
-                       l.duration_minutes,
-                       CASE l.window WHEN 'five_hour' THEN 300 ELSE 10080 END
-                   ) || ' minutes') AS window_start_date,
-                   DATE(l.resets_at) AS window_end_date
+            SELECT l.*,{_WINDOW_DATES.replace("{row}", "l")}
             FROM latest l
         )
         SELECT c.provider, c.account_id, c.window, c.resets_at, u.model,
@@ -865,6 +841,9 @@ def model_mix(
         WHERE u.model IS NOT NULL
           AND (c.window_start_date IS NULL OR DATE(u.period_start) >= c.window_start_date)
           AND (c.window_end_date IS NULL OR DATE(u.period_start) <= c.window_end_date)
+          -- A scoped window meters its own model family only.
+          AND (substr(c.window, 1, 7) != 'weekly_'
+               OR instr('-' || lower(u.model) || '-', '-' || replace(substr(c.window, 8), '_', '-') || '-') > 0)
         GROUP BY c.provider, c.account_id, c.window, c.resets_at, u.model
         HAVING total_tokens > 0
         ORDER BY c.provider, c.account_id, c.window, c.resets_at, total_tokens DESC""",
@@ -887,15 +866,15 @@ def estimate_windows(
         where.append("p.account_id IS ?")
         params.append(account_id)
     where_clause = ("AND " + " AND ".join(where)) if where else ""
-    _load_scopes(db)
+    refresh_priced_points(db)
     return list(db.execute(
-        f"""{PRICED_WINDOWS_SQL}, paired AS (
+        f"""WITH paired AS (
             SELECT p.*,
                    LAG(p.observed_at) OVER w AS previous_at,
                    LAG(p.used_percent) OVER w AS previous_used,
                    LAG(p.resets_at) OVER w AS previous_reset,
                    LAG(p.cost_usd) OVER w AS previous_cost
-            FROM priced p
+            FROM priced_points p
             WINDOW w AS (PARTITION BY p.provider, p.account_id, p.window ORDER BY p.observed_at)
         )
         SELECT p.provider, p.account_id, p.window, p.previous_at, p.observed_at,

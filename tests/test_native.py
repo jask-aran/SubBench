@@ -198,13 +198,13 @@ def test_claude_usage_attaches_the_live_plan(tmp_path, monkeypatch):
         if url.endswith("/profile"):
             return {"organization": {"rate_limit_tier": "default_claude_max_5x"}}
         return {"five_hour": {"utilization": 31, "resets_at": "2026-11-02T15:00:12Z"},
-                "seven_day": {"utilization": 0.5, "resets_at": "2026-11-05T03:00:00Z"}}
+                "seven_day": {"utilization": 1, "resets_at": "2026-11-05T03:00:00Z"}}
 
     monkeypatch.setattr(endpoints, "_get", fake_get)
     rows = {row.window: row for row in _normalise_claude(endpoints.claude_usage())}
     assert rows["five_hour"].plan == "max_5x" and rows["five_hour"].used_percent == 31
     assert rows["five_hour"].resets_at == "2026-11-02T15:00:00+00:00"
-    assert rows["weekly"].used_percent == 50
+    assert rows["weekly"].used_percent == 1
     assert all(auth == "Bearer tok" for _url, auth in seen)
 
 

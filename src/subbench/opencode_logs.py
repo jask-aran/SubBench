@@ -243,8 +243,8 @@ def historical_adjustments(
                   DATE(resets_at, '-' || COALESCE(
                       duration_minutes,
                       CASE window WHEN 'five_hour' THEN 300 ELSE 10080 END
-                  ) || ' minutes') AS start_date,
-                  DATE(resets_at) AS end_date
+                  ) || ' minutes', 'localtime') AS start_date,
+                  DATE(resets_at, 'localtime') AS end_date
              FROM entitlement_snapshots
             WHERE provider = 'codex' AND account_id IS ? AND observed_at < ?
             ORDER BY observed_at""",

@@ -273,9 +273,8 @@ def _normalise_claude(payload: dict[str, Any]) -> list[EntitlementWindow]:
         utilisation = value.get("utilization", value.get("usedPercent"))
         if utilisation is None:
             continue
+        # A whole percent, 0 to 100. A 1 is one percent, not a fraction meaning all of it.
         used = float(utilisation)
-        if 0 <= used <= 1:
-            used *= 100
         reset = value.get("resets_at", value.get("resetsAt"))
         duration = 300 if label == "five_hour" else 10080
         rows.append(EntitlementWindow(

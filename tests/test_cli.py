@@ -116,6 +116,20 @@ def test_data_reset_empties_the_database(tmp_path, capsys):
     assert db.execute("SELECT COUNT(*) FROM usage_rows").fetchone()[0] == 0
 
 
+def test_data_reset_leaves_nothing_for_the_estimator(tmp_path):
+    from subbench.push import build_reports
+
+    path = _database(tmp_path)
+    db = connect(path)
+    build_reports(db)
+    tables = [row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'")]
+    assert db.execute("SELECT COUNT(*) FROM priced_points").fetchone()[0] > 0
+    db.close()
+    assert main(["--database", str(path), "data", "reset", "--yes"]) == 0
+    db = connect(path)
+    assert {name: db.execute(f"SELECT COUNT(*) FROM {name}").fetchone()[0] for name in tables} == dict.fromkeys(tables, 0)
+
+
 def test_data_prune_refuses_without_consent(tmp_path, capsys):
     assert run(tmp_path, "data", "prune") == 2
     assert "--yes" in capsys.readouterr().err

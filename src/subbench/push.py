@@ -293,13 +293,14 @@ def build_reports(db: sqlite3.Connection) -> dict[str, Any]:
             "product": product_label(str(row["provider"]), product_view(row).get("plan")),
         })
 
+    # By window too: a weekly limit and a scoped limit inside it reset at the same moment.
     totals: dict[tuple, int] = {}
     for row in mix:
-        key = (row["provider"], row.get("account_id"), str(row.get("resets_at")))
+        key = (row["provider"], row.get("account_id"), row["window"], str(row.get("resets_at")))
         totals[key] = totals.get(key, 0) + int(row["total_tokens"])
     models = []
     for row in mix:
-        key = (row["provider"], row.get("account_id"), str(row.get("resets_at")))
+        key = (row["provider"], row.get("account_id"), row["window"], str(row.get("resets_at")))
         total = totals[key]
         models.append({**row, "share_percent": 100.0 * int(row["total_tokens"]) / total if total else 0.0})
 

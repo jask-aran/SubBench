@@ -87,7 +87,7 @@ def test_every_request_is_recorded_without_its_body(monkeypatch, tmp_path):
         def __enter__(self): return self
         def __exit__(self, *exc): return False
 
-    monkeypatch.setattr(net.urllib.request, "urlopen", lambda request, timeout: Response())
+    monkeypatch.setattr(net._opener, "open", lambda request, timeout: Response())
     net.request("https://api.anthropic.com/api/oauth/usage", purpose="claude quota", credential="claude",
                 headers={"Authorization": "Bearer secret-token"}, body=b"secret-body")
     entry = json.loads(log.read_text())
@@ -135,3 +135,39 @@ def test_server_migration_sql_rewrites_every_table(db):
     for table in ("entitlement_snapshots", "usage_rows", "reports", "ingest_log"):
         assert f"UPDATE" in sql and table in sql
     assert sql.count(hashed) == 6 and privacy.migration_sql([hashed]).count("UPDATE") == 0
+
+
+def test_a_login_does_not_follow_a_redirect_to_another_site(monkeypatch, tmp_path):
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+    from urllib.error import HTTPError
+
+    monkeypatch.setenv("SUBBENCH_EGRESS_LOG", str(tmp_path / "egress.jsonl"))
+    seen = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("Authorization")))
+            target = {"/away": f"http://localhost:{port}/stolen", "/near": "/here"}.get(self.path)
+            self.send_response(302 if target else 200)
+            if target:
+                self.send_header("Location", target)
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *_):
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_port
+    Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        login = {"Authorization": "Bearer secret"}
+        with pytest.raises(HTTPError) as refused:
+            net.request(f"http://127.0.0.1:{port}/away", purpose="test", headers=login)
+        assert refused.value.code == 302 and seen == [("/away", "Bearer secret")]
+        assert net.request(f"http://127.0.0.1:{port}/near", purpose="test", headers=login) == b"ok"
+    finally:
+        server.shutdown()
+        server.server_close()
