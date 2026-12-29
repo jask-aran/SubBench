@@ -184,7 +184,7 @@ func (s Style) appendString(b []byte, text string) []byte {
 				b = append(b, `\b`...)
 			case c == '\f':
 				b = append(b, `\f`...)
-			case c < 0x20:
+			case c < 0x20 || c == 0x7f && !s.Unicode:
 				b = appendEscape(b, uint16(c))
 			default:
 				b = append(b, c)
