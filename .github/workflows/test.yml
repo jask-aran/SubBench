@@ -65,3 +65,10 @@ jobs:
           SUBBENCH_DOWNLOAD_BASE=file://$PWD/dist/bin SUBBENCH_NO_SERVICE=1 sh packaging/install.sh
           "$HOME/.local/bin/subbench" service install --dry-run
           "$HOME/.local/bin/subbench" privacy
+      - name: Install by compiling, as on macOS, with no Go installed
+        run: |
+          export HOME=$(mktemp -d)
+          git archive --format=tar.gz --prefix=source/ -o "$HOME/source.tar.gz" HEAD
+          mkdir "$HOME/bin" && for tool in sh curl tar gzip sed cut mktemp install mv mkdir rm uname tr sha256sum; do ln -s "$(command -v $tool)" "$HOME/bin/"; done
+          PATH=$HOME/bin SUBBENCH_FROM_SOURCE=1 SUBBENCH_SOURCE=file://$HOME/source.tar.gz SUBBENCH_NO_SERVICE=1 sh packaging/install.sh
+          "$HOME/.local/bin/subbench" version

@@ -3,8 +3,10 @@
 #
 #   curl -fsSL https://github.com/jask-aran/SubBench/releases/latest/download/install.sh | sh
 #
-# It downloads one file for this OS and architecture, checks its SHA-256 against the
-# release's SHA256SUMS, puts it in ~/.local/bin, and runs `subbench service install`.
+# On Linux it downloads one file and checks its SHA-256 against the release's SHA256SUMS. On
+# macOS, or with SUBBENCH_FROM_SOURCE=1, it compiles the release's source with Go instead, and
+# uses a temporary copy of Go if none is installed. Then it puts the program in ~/.local/bin
+# and runs `subbench service install`.
 # Set SUBBENCH_NO_SERVICE=1 to skip the last step, or SUBBENCH_SHARE=off to share nothing.
 # Nothing else is installed or changed.
 set -eu
@@ -16,17 +18,44 @@ arch=$(uname -m)
 case "$arch" in x86_64|amd64) arch=x64 ;; aarch64|arm64) arch=arm64 ;; *) echo "unsupported architecture: $arch" >&2; exit 1 ;; esac
 case "$os" in linux|darwin) ;; *) echo "unsupported OS: $os" >&2; exit 1 ;; esac
 name="subbench-$os-$arch"
-if [ "$version" = latest ]; then base="https://github.com/$repo/releases/latest/download"; else base="https://github.com/$repo/releases/download/$version"; fi
-
-base="${SUBBENCH_DOWNLOAD_BASE:-$base}"
+sha256() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+check() { if [ -z "$2" ] || [ "$2" != "$(sha256 "$1")" ]; then echo "checksum mismatch for ${1##*/}; not installing" >&2; exit 1; fi; }
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
-echo "Downloading $name"
-curl -fsSL -o "$tmp/$name" "$base/$name"
-curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"
-expected=$(grep " $name\$" "$tmp/SHA256SUMS" | cut -d' ' -f1)
-if command -v sha256sum >/dev/null 2>&1; then actual=$(sha256sum "$tmp/$name" | cut -d' ' -f1); else actual=$(shasum -a 256 "$tmp/$name" | cut -d' ' -f1); fi
-if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then echo "checksum mismatch for $name; not installing" >&2; exit 1; fi
+
+if [ "$os" = darwin ] || [ "${SUBBENCH_FROM_SOURCE:-}" = 1 ]; then
+  if [ "$version" = latest ]; then
+    version=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
+    version=${version##*/}
+  fi
+  echo "Downloading the source of $version"
+  curl -fsSL -o "$tmp/source.tar.gz" "${SUBBENCH_SOURCE:-https://github.com/$repo/archive/refs/tags/$version.tar.gz}"
+  mkdir "$tmp/source"
+  tar -xzf "$tmp/source.tar.gz" -C "$tmp/source" --strip-components 1
+  # Go 1.21 and later fetch the version that go.mod asks for.
+  if ! command -v go >/dev/null 2>&1; then
+    case "$arch" in x64) goarch=amd64 ;; *) goarch=arm64 ;; esac
+    go="$(sed -n 's/^go \([0-9.]*\)$/\1/p' "$tmp/source/client/go.mod")"
+    case "$go" in *.*.*) ;; *) go="$go.0" ;; esac
+    archive="go$go.$os-$goarch.tar.gz"
+    echo "Downloading Go $go, only to build with"
+    curl -fsSL -o "$tmp/$archive" "https://dl.google.com/go/$archive"
+    check "$tmp/$archive" "$(curl -fsSL "https://dl.google.com/go/$archive.sha256")"
+    tar -xzf "$tmp/$archive" -C "$tmp"
+    PATH="$tmp/go/bin:$PATH"
+    go_home=$tmp  # what Go keeps goes with it, and without the flag it is read-only
+    export GOFLAGS=-modcacherw
+  fi
+  echo "Compiling, which takes a minute or two"
+  (cd "$tmp/source/client" && HOME="${go_home:-$HOME}" CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$tmp/$name" .)
+else
+  if [ "$version" = latest ]; then base="https://github.com/$repo/releases/latest/download"; else base="https://github.com/$repo/releases/download/$version"; fi
+  base="${SUBBENCH_DOWNLOAD_BASE:-$base}"
+  echo "Downloading $name"
+  curl -fsSL -o "$tmp/$name" "$base/$name"
+  curl -fsSL -o "$tmp/SHA256SUMS" "$base/SHA256SUMS"
+  check "$tmp/$name" "$(grep " $name\$" "$tmp/SHA256SUMS" | cut -d' ' -f1)"
+fi
 
 mkdir -p "$bin_dir"
 # Moved into place whole: the old program can be running, or be a link to something else.

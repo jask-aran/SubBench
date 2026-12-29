@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Build the single-file `subbench` collector for every platform, from any of them.
+# Build the single-file `subbench` collector for Linux. macOS compiles it (install.sh).
 #
 #   sh packaging/build.sh        -> dist/bin/subbench-<os>-<arch> and dist/bin/SHA256SUMS
 #
@@ -9,7 +9,7 @@ cd "$(dirname "$0")/../client"
 out=../dist/bin
 rm -rf "$out"
 mkdir -p "$out"
-for target in linux/amd64/x64 linux/arm64/arm64 darwin/amd64/x64 darwin/arm64/arm64; do
+for target in linux/amd64/x64 linux/arm64/arm64; do
   os=${target%%/*}; rest=${target#*/}
   CGO_ENABLED=0 GOOS=$os GOARCH=${rest%/*} go build -trimpath -ldflags="-s -w" -o "$out/subbench-$os-${rest#*/}" .
 done

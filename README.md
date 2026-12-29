@@ -646,10 +646,9 @@ deploy.
 curl -fsSL https://github.com/jask-aran/SubBench/releases/latest/download/install.sh | sh
 ```
 
-The macOS files are built but not tested.
-
-The script downloads one file for your OS and architecture (Linux or macOS, x64 or arm64),
-checks it against the release's `SHA256SUMS`, puts it in `~/.local/bin/subbench` and runs
+On Linux (x64 or arm64) the script downloads one file and checks it against the release's
+`SHA256SUMS`. On macOS it compiles the release's source, with a temporary copy of Go if you
+have none. It then puts the program in `~/.local/bin/subbench` and runs
 `subbench service install`. That writes a systemd user unit on Linux or a launchd agent on
 macOS which runs `subbench watch` at login. `SUBBENCH_NO_SERVICE=1` skips the last step.
 

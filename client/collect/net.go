@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	Version = "0.6.1"
+	Version = "0.6.2"
 	// Cloudflare refuses a default client name, so the push names itself in full.
 	pushAgent = "subbench/" + Version + " (+https://github.com/jask-aran/SubBench)"
 )
