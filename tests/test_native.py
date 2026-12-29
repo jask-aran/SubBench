@@ -415,3 +415,17 @@ def test_codex_app_server_skips_log_lines_and_returns_the_answer():
               "sys.stdin.read()")
     assert endpoints.codex_app_server(command=(sys.executable, "-c", answer), timeout=5) == {
         "rateLimits": {"planType": "plus"}}
+
+
+def test_logs_are_read_a_line_at_a_time_and_a_partial_line_waits(tmp_path):
+    from subbench.codex_logs import whole_lines
+
+    path = tmp_path / "session.jsonl"
+    path.write_bytes(b"one\n\ntwo\r\npart")
+    size = path.stat().st_size
+    assert list(whole_lines(path, 0, size)) == [(b"one", 4), (b"", 5), (b"two\r", 10)]
+    with path.open("ab") as handle:
+        handle.write(b"ial\n")
+    # The end is the size seen before the read, so a line completed after it also waits.
+    assert list(whole_lines(path, 10, size)) == []
+    assert list(whole_lines(path, 10, path.stat().st_size)) == [(b"partial", 18)]

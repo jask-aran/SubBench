@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import shutil
@@ -15,6 +16,7 @@ from .entitlement import MeterDeferred, collect_entitlements, meter_retry_in
 from .incremental import AuthFileDetector, LogChangeDetector
 from .logs import LogReader, raw as logs_raw
 from .push import build_reports, push_all
+from .regression import clear_caches
 from .store import dropped_periods, plan_moves, save_entitlements, save_hourly, save_import, upsert_account
 
 
@@ -123,6 +125,19 @@ TRUNCATION_RETRIES = 2
 PUSH_INTERVAL_SECONDS = 1800.0
 
 
+def release_memory() -> None:
+    """Hand freed memory back to the system between passes.
+
+    glibc keeps what a large parse or derivation freed, so the idle collector held over a
+    gigabyte for about a hundred megabytes of live data. Other C libraries have no
+    malloc_trim, and there this does nothing.
+    """
+    try:
+        ctypes.CDLL(None).malloc_trim(0)
+    except (AttributeError, OSError, TypeError):
+        pass
+
+
 def refresh_if_due(db, *, last_refreshed: float, now: float, emit) -> float:
     """Re-derive the measurements, then send them if there is anywhere to send them.
 
@@ -141,6 +156,8 @@ def refresh_if_due(db, *, last_refreshed: float, now: float, emit) -> float:
     except Exception as error:  # noqa: BLE001 - collection must survive any derivation failure
         emit(f"{datetime.now(timezone.utc).isoformat()} derive failed: {error}")
         return now
+    finally:
+        clear_caches()
 
     url = os.environ.get("SUBBENCH_PUSH_URL")
     token = os.environ.get("SUBBENCH_PUSH_TOKEN")
@@ -322,7 +339,7 @@ def watch(
         auth_detectors[target.provider].scan()
 
     while True:
-        failed = False
+        failed = worked = False
         now = time.monotonic()
         for target in targets:
             provider = target.provider
@@ -342,6 +359,7 @@ def watch(
                 ok, message = collect_target(db, target=target, runner=runner)
                 emit(f"{datetime.now(timezone.utc).isoformat()} {message}")
                 failed = failed or not ok
+                worked = True
                 last_collected[provider] = now
                 pending_since.pop(provider, None)
                 pending_debounce.pop(provider, None)
@@ -350,7 +368,10 @@ def watch(
                     pending_since[provider] = now
                     pending_debounce[provider] = retry
 
-        last_refreshed = refresh_if_due(db, last_refreshed=last_refreshed, now=now, emit=emit)
+        refreshed = refresh_if_due(db, last_refreshed=last_refreshed, now=now, emit=emit)
+        if worked or refreshed != last_refreshed:
+            release_memory()
+        last_refreshed = refreshed
 
         if once:
             return 1 if failed else 0

@@ -186,6 +186,10 @@ class ByteBudgetCache:
         self.size = 0
         self.items: OrderedDict[Any, tuple[Any, int]] = OrderedDict()
 
+    def clear(self) -> None:
+        self.items.clear()
+        self.size = 0
+
     def get(self, key: Any) -> Any:
         item = self.items.get(key)
         if item is None:

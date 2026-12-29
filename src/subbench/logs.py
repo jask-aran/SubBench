@@ -429,26 +429,21 @@ class LogReader:
             state = _FileState(inode=stat.st_ino, offset=0)
             self._files[path] = state
         if stat.st_size > state.offset:
+            session = _session_from_path(path)
             try:
-                with path.open("rb") as handle:
-                    handle.seek(state.offset)
-                    chunk = handle.read(stat.st_size - state.offset)
+                for line, after in codex_logs.whole_lines(path, state.offset, stat.st_size):
+                    # Lines that cannot carry usage (prompts, replies, tool output) are skipped
+                    # unparsed, so their content is never decoded at all.
+                    if b'"usage":{' in line:
+                        try:
+                            record = json.loads(line)
+                        except ValueError:
+                            record = None
+                        if record is not None:
+                            state.entries.extend(_claude_entries(line, record, prices, session))
+                    state.offset = after
             except OSError:
                 return state.entries
-            # Only whole lines: the agent may be part-way through writing the last one.
-            end = chunk.rfind(b"\n") + 1
-            session = _session_from_path(path)
-            for line in chunk[:end].split(b"\n"):
-                # Lines that cannot carry usage (prompts, replies, tool output) are skipped
-                # unparsed, so their content is never decoded at all.
-                if b'"usage":{' not in line:
-                    continue
-                try:
-                    record = json.loads(line)
-                except ValueError:
-                    continue
-                state.entries.extend(_claude_entries(line, record, prices, session))
-            state.offset += end
         return state.entries
 
     def opencode_events(self) -> list[codex_logs.Counted]:

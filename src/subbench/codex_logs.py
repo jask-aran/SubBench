@@ -34,6 +34,7 @@ Across files
 """
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -542,16 +543,31 @@ class FileParse:
         self.parent_id = parent or None
 
 
-def _lines(chunk: bytes) -> Iterator[bytes]:
-    for line in chunk.split(b"\n"):
-        if line.endswith(b"\r"):
-            line = line[:-1]
+def whole_lines(path: Path, start: int, end: int) -> Iterator[tuple[bytes, int]]:
+    """Each complete line between two offsets, with the offset just after it.
+
+    One line at a time, because a session log can reach a gigabyte. The agent may be
+    part-way through writing the last line, so a line without its newline is left for the
+    next pass.
+    """
+    with path.open("rb") as handle:
+        handle.seek(start)
+        for line in handle:
+            start += len(line)
+            if start > end or not line.endswith(b"\n"):
+                return
+            yield line[:-1], start
+
+
+def _lines(source: Iterable[bytes]) -> Iterator[bytes]:
+    for line in source:
+        line = line.removesuffix(b"\n").removesuffix(b"\r")
         if line:
             yield line
 
 
-def _parse_lines(state: FileParse, chunk: bytes) -> None:
-    for line in _lines(chunk):
+def _parse_lines(state: FileParse, source: Iterable[bytes]) -> None:
+    for line in _lines(source):
         kind = line_kind(line)
         if kind is None:
             continue
@@ -573,11 +589,11 @@ def _mtime_text(path: Path) -> str:
         return format_ms(0)
 
 
-def detect_burst(data: bytes) -> int | None:
+def detect_burst(source: Iterable[bytes]) -> int | None:
     """ccusage `detect_rewritten_burst`: where a dense replayed burst at the fork instant starts."""
     first: int | None = None
     started: int | None = None
-    for line in _lines(data):
+    for line in _lines(source):
         if b"session_meta" in line:
             try:
                 value = json.loads(line)
@@ -652,7 +668,7 @@ class CodexReader:
                               fallback_timestamp=_mtime_text(actual))
             head = data.split(b"\n", 1)[0]
             state.read_meta(head)
-            _parse_lines(state, data)
+            _parse_lines(state, io.BytesIO(data))
             self._files[path] = state
             return state
         if state is None or state.inode != stat.st_ino or stat.st_size < state.offset:
@@ -662,16 +678,13 @@ class CodexReader:
         state.mtime_ns, state.size = stat.st_mtime_ns, stat.st_size
         if stat.st_size > state.offset:
             try:
-                with path.open("rb") as handle:
-                    handle.seek(state.offset)
-                    chunk = handle.read(stat.st_size - state.offset)
+                for line, after in whole_lines(path, state.offset, stat.st_size):
+                    if not state.meta_read:
+                        state.read_meta(line)
+                    _parse_lines(state, (line,))
+                    state.offset = after
             except OSError:
                 return state
-            end = chunk.rfind(b"\n") + 1
-            if not state.meta_read and end:
-                state.read_meta(chunk.split(b"\n", 1)[0])
-            _parse_lines(state, chunk[:end])
-            state.offset += end
         return state
 
     def _burst(self, path: Path) -> int | None:
@@ -681,7 +694,11 @@ class CodexReader:
         if cached is not None and cached[:2] == stamp:
             return cached[2]
         try:
-            found = detect_burst(read_bytes(path)[0])
+            if path.name.endswith(".zst") or not path.exists():
+                found = detect_burst(io.BytesIO(read_bytes(path)[0]))
+            else:
+                with path.open("rb") as handle:
+                    found = detect_burst(handle)
         except Exception:  # noqa: BLE001 - an unreadable file anchors nothing
             found = None
         self._bursts[path] = (*stamp, found)

@@ -733,6 +733,12 @@ def _marginal_from_arrays(found, used, *, marginal_span: float):
 _POOLS = kernels.ByteBudgetCache(256 * 1024 * 1024)
 
 
+def clear_caches() -> None:
+    """Drop the pair caches. They serve one derivation; the next reads closed windows from the store."""
+    _CACHE.clear()
+    _POOLS.clear()
+
+
 def _reference_for(
     groups: list[tuple[SeriesKey, list[dict[str, Any]]]], target: SeriesKey, *, min_quota_delta: float,
 ) -> float | None:
