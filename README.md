@@ -4,7 +4,8 @@ SubBench measures the API-equivalent value of a coding-agent subscription. It jo
 token usage that Codex CLI, Claude Code and OpenCode's OpenAI provider record on this
 machine with the quota movement that the provider reports for the same period.
 
-The collector is one executable. It needs no Python, Node, ccusage or Codex installation:
+The collector is one 13 MB program that uses about 8 MB of memory while it waits. It needs
+no Python, Node, ccusage or Codex installation:
 
 ```bash
 curl -fsSL https://github.com/jask-aran/SubBench/releases/latest/download/install.sh | sh
@@ -636,10 +637,19 @@ subbench doctor              # are both logins and the logs readable
 subbench service status
 subbench service logs
 subbench config set SUBBENCH_PUSH_URL https://subbench.jask-aran.com/ingest
-subbench config set SUBBENCH_PUSH_TOKEN <token>
+subbench config set SUBBENCH_PUSH_TOKEN     # asks for the token
 subbench privacy preview     # what that push would send
 subbench service install     # restart, to apply the configuration
 ```
+
+To update, run the install command again. It keeps the database and the configuration.
+
+**A second machine.** Each machine measures its own logs and sends its own results, and the
+site pools them. Use the same endpoint and token on each. Two machines that use one account
+at the same time share its quota, but each sees only its own spend. The estimator discards
+quota that moved without local spend, but it cannot see use that overlaps, and such a window
+is then valued too low. The model mix and the checks come from the machine with the most
+readings.
 
 On Linux a user unit stops at logout. `loginctl enable-linger` keeps it running. WSL must
 have systemd enabled.
@@ -647,13 +657,20 @@ have systemd enabled.
 ### From source
 
 ```bash
-pip install -e .             # Python 3.11 or later
-sh packaging/binary/build.sh # or build the single executable: dist/bin/subbench-<os>-<arch>
+sh packaging/build.sh        # the collector, for each platform: dist/bin/subbench-<os>-<arch>
+uv tool install -e .         # the reports, as `subbench-reports` (Python 3.11 or later)
 ```
+
+`client/` is the collector, in Go. `src/subbench/` is the Python client: the reference that
+the Go client must match, and the reports. When `subbench-reports` is installed, `subbench`
+runs its commands too.
 
 ---
 
 ## Commands
+
+`watch`, `service`, `config`, `privacy`, `doctor`, `version`, `sync push` and `sync status`
+are in the collector. The others need `subbench-reports`.
 
 ```bash
 subbench status                          # what each product is worth, and is collection healthy

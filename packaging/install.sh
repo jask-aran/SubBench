@@ -28,8 +28,14 @@ if command -v sha256sum >/dev/null 2>&1; then actual=$(sha256sum "$tmp/$name" | 
 if [ -z "$expected" ] || [ "$expected" != "$actual" ]; then echo "checksum mismatch for $name; not installing" >&2; exit 1; fi
 
 mkdir -p "$bin_dir"
-install -m 0755 "$tmp/$name" "$bin_dir/subbench"
+# Moved into place whole: the old program can be running, or be a link to something else.
+install -m 0755 "$tmp/$name" "$bin_dir/.subbench.new"
+mv -f "$bin_dir/.subbench.new" "$bin_dir/subbench"
 echo "Installed $bin_dir/subbench ($("$bin_dir/subbench" version))"
 case ":$PATH:" in *":$bin_dir:"*) ;; *) echo "Add $bin_dir to your PATH to run \`subbench\` directly." ;; esac
 if [ "${SUBBENCH_NO_SERVICE:-}" != 1 ]; then "$bin_dir/subbench" service install; fi
+echo "Next: \`subbench doctor\` shows what this machine can measure. To send the results to a site:"
+echo "  subbench config set SUBBENCH_PUSH_URL https://subbench.jask-aran.com/ingest"
+echo "  subbench config set SUBBENCH_PUSH_TOKEN     (asks for the token)"
+echo "  subbench service install                    (restarts, to apply it)"
 echo "\`subbench privacy\` shows everything it reads, keeps and sends, and every request it has made."

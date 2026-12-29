@@ -371,9 +371,12 @@ async function report(env, kind) {
       if (!/no such table: (?:main\.)?pooled_reports\b/i.test(String(error.message))) throw error;
     }
   }
-  const row = await env.DB.prepare(
-    "SELECT payload, generated_at FROM reports WHERE kind = ? ORDER BY generated_at DESC LIMIT 1"
-  ).bind(kind).first();
+  // With several collectors, the one with the most readings answers, so the page does not
+  // change hands with every push. One silent for 35 days (as in pooling) gives way.
+  const row = await env.DB.prepare(`
+    SELECT payload, generated_at FROM reports LEFT JOIN agents ON agents.agent_id = reports.agent_id
+    WHERE kind = ? ORDER BY COALESCE(agents.last_seen >= ?, 0) DESC, agents.readings DESC, generated_at DESC LIMIT 1
+  `).bind(kind, new Date(Date.now() - 35 * 86400000).toISOString()).first();
   if (!row) return json({ [kind]: [], generated_at: null });
   return served(row.payload, row.generated_at);
 }

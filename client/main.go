@@ -3,13 +3,16 @@
 package main
 
 import (
+	"bufio"
 	"errors"
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"runtime/debug"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -26,13 +29,15 @@ const help = `subbench measures what coding-agent subscriptions deliver, from th
 
   subbench watch [--provider all|claude|codex] [--once]   collect continuously, or once
   subbench service install|uninstall|status|logs          run the collector at login
-  subbench config path|show|set KEY VALUE|unset KEY       the configuration file
+  subbench config path|show|set KEY [VALUE]|unset KEY     the configuration file; without VALUE, set asks for it
   subbench sync push|status                               send what the site has not acknowledged
+  subbench doctor                                         what this machine can measure and send
   subbench privacy [log|preview]                          what is read, kept and sent
   subbench version
 
 --database PATH before the command names another database.
-The Python client has the reports: status, values, chart, frontier, doctor, data and detail.
+The reports (status, values, chart, frontier, data, detail) are in the Python client,
+subbench-reports. When it is installed, they work here too.
 `
 
 func main() {
@@ -47,6 +52,7 @@ func run(args []string) error {
 		debug.SetGCPercent(50)
 		return collect.Worker(args[1:])
 	}
+	all := args
 	collect.LoadConfig()
 	database := collect.DefaultDatabase()
 	if len(args) > 1 && args[0] == "--database" {
@@ -84,7 +90,19 @@ func run(args []string) error {
 		return service(sub, *provider, *dryRun)
 	case "config":
 		return config(sub, args)
+	case "doctor":
+		return open(func(db *store.DB) error {
+			text, good, err := collect.Doctor(db)
+			fmt.Print(text)
+			if err == nil && !good {
+				err = errors.New("not ready")
+			}
+			return err
+		})
 	case "sync":
+		if sub == "reset" {
+			return reports(all)
+		}
 		return open(func(db *store.DB) error { return sync(db, sub) })
 	case "privacy":
 		return privacy(sub, open)
@@ -97,7 +115,16 @@ func run(args []string) error {
 	case "_usage", "_reports": // what tests/test_go_client.py compares
 		return compare(command, args, open)
 	}
-	return fmt.Errorf("unknown command %q; `subbench help` lists them", command)
+	return reports(all)
+}
+
+// reports hands a command over to the Python client, which this process becomes.
+func reports(args []string) error {
+	program, err := exec.LookPath("subbench-reports")
+	if err != nil {
+		return fmt.Errorf("unknown command %q here; `subbench help` lists what is, and the reports need subbench-reports", strings.Join(args, " "))
+	}
+	return syscall.Exec(program, append([]string{"subbench-reports"}, args...), os.Environ())
 }
 
 func providers(name string) ([]string, error) {
@@ -164,8 +191,18 @@ func config(sub string, args []string) error {
 			}
 			fmt.Printf("%s=%s\n", key, value)
 		}
-	case sub == "set" && len(args) == 3:
-		if err := collect.WriteConfig(args[1], &args[2]); err != nil {
+	case sub == "set" && (len(args) == 2 || len(args) == 3):
+		var value string
+		if len(args) == 3 {
+			value = args[2]
+		} else { // asked for, so a token stays out of the shell's history
+			fmt.Fprintf(os.Stderr, "%s: ", args[1])
+			line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+			if value = strings.TrimSpace(line); value == "" {
+				return errors.Join(errors.New("no value given"), err)
+			}
+		}
+		if err := collect.WriteConfig(args[1], &value); err != nil {
 			return err
 		}
 		fmt.Printf("set %s in %s. `subbench service install` restarts the collector to apply it.\n", args[1], path)
@@ -175,7 +212,7 @@ func config(sub string, args []string) error {
 		}
 		fmt.Printf("removed %s from %s. `subbench service install` restarts the collector to apply it.\n", args[1], path)
 	default:
-		return errors.New("usage: subbench config path|show|set KEY VALUE|unset KEY")
+		return errors.New("usage: subbench config path|show|set KEY [VALUE]|unset KEY")
 	}
 	return nil
 }
@@ -201,7 +238,7 @@ func sync(db *store.DB, sub string) error {
 		fmt.Print(text)
 		return err
 	}
-	return errors.New("usage: subbench sync push|status")
+	return errors.New("usage: subbench sync push|status|reset")
 }
 
 func privacy(sub string, open func(func(*store.DB) error) error) error {

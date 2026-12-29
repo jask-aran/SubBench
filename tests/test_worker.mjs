@@ -382,7 +382,7 @@ test("history uses the newest stored report when no pooled report exists", async
   const response = await worker.fetch(request("/api/history"), env(db));
   assert.deepEqual(await response.json(), { ...newest, generated_at: "2026-08-01T00:00:00Z" });
   assert.equal(db.queries.length, 2);
-  assert.ok(db.queries[1].sql.includes("ORDER BY generated_at DESC LIMIT 1"));
+  assert.ok(db.queries[1].sql.includes("generated_at DESC LIMIT 1"));
 });
 
 test("history falls back only when the pool table is absent", async () => {
@@ -518,4 +518,22 @@ test("a rejected history ingest does not mark the pool dirty", async () => {
   assert.equal(response.status, 400);
   assert.equal(db.state, null);
   assert.equal(db.executed.some(({ sql }) => sql.includes("INSERT INTO pool_state")), false);
+});
+
+test("with two collectors, the one with the most readings answers until it goes silent", async () => {
+  const { DatabaseSync } = await import("node:sqlite");
+  const db = new DatabaseSync(":memory:");
+  db.exec(readFileSync(new URL("../src/subbench/server/schema.sql", import.meta.url), "utf8"));
+  const DB = { prepare: (sql) => ({ bind: (...params) => ({ first: async () => db.prepare(sql).get(...params) ?? null }) }) };
+  const ago = (days) => new Date(Date.now() - days * 86400000).toISOString();
+  const agent = db.prepare("INSERT INTO agents (agent_id, first_seen, last_seen, readings) VALUES (?, ?, ?, ?)");
+  const report = db.prepare("INSERT INTO reports (agent_id, kind, generated_at, payload) VALUES (?, 'models', ?, ?)");
+  agent.run("old", ago(90), ago(1), 58000);
+  agent.run("new", ago(1), ago(0), 40);
+  report.run("old", ago(1), '{"models":["old"]}');
+  report.run("new", ago(0), '{"models":["new"]}');
+  const served = async () => (await (await worker.fetch(new Request("https://x/api/models"), { DB })).json()).models;
+  assert.deepEqual(await served(), ["old"]);
+  db.prepare("UPDATE agents SET last_seen = ? WHERE agent_id = 'old'").run(ago(40));
+  assert.deepEqual(await served(), ["new"]);
 });

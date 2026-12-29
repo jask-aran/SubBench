@@ -506,3 +506,50 @@ def test_the_service_collects_after_a_change_and_stays_under_ten_megabytes(clien
     # The meter's spacing outlived the worker that read it.
     assert "entitlement 3 window(s)" in output and "Claude meter next read in" in output
     assert [path for path, _ in servers.logins].count("/claude") == 1
+
+
+# ---------------------------------------------------------------- a new machine
+
+def test_both_clients_have_one_version(client):
+    from subbench import __version__, push
+
+    assert _out([client, "version"], {}).strip() == f"subbench {__version__}"
+    assert f"subbench/{__version__} " in push.USER_AGENT and f'version = "{__version__}"' in (ROOT / "pyproject.toml").read_text()
+
+
+def test_doctor_on_a_new_machine(client, tmp_path, servers):
+    def doctor(env):
+        result = subprocess.run([client, "doctor"], env=env, capture_output=True, text=True)
+        return result.returncode, result.stdout
+
+    env = _env(tmp_path)
+    code, text = doctor(env)
+    assert code == 1 and "no usable login" in text
+    _login(tmp_path)
+    code, text = doctor(env)
+    assert code == 0 and "claude login   signed in" in text and "not configured" in text
+    # The token is asked for, and does not appear in what is printed.
+    for key, value in (("SUBBENCH_PUSH_URL", servers.url + "/ingest"), ("SUBBENCH_PUSH_TOKEN", "push-token")):
+        done = subprocess.run([client, "config", "set", key], env=env, input=value + "\n", capture_output=True, text=True)
+        assert done.returncode == 0 and "push-token" not in done.stdout + done.stderr
+    meters = _meters(servers)
+    pushing = {k: v for k, v in meters.items() if not k.startswith("SUBBENCH_PUSH")}
+    _out([client, "watch", "--once"], {**env, **pushing})
+    code, text = doctor(env)
+    assert code == 0 and "last sent to 127.0.0.1" in text and servers.pushed
+    servers.answers["/ingest"] = (401, b"{}")
+    _out([client, "watch", "--once"], {**env, **pushing})
+    code, text = doctor(env)
+    assert code == 1 and "HTTP 401" in text
+
+
+def test_reports_are_handed_to_the_python_client(client, tmp_path):
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    env = _env(tmp_path, PATH=f"{tools}:/usr/bin:/bin")
+    missing = subprocess.run([client, "status"], env=env, capture_output=True, text=True)
+    assert missing.returncode == 1 and "subbench-reports" in missing.stderr
+    (tools / "subbench-reports").write_text('#!/bin/sh\necho "$@"\n')
+    (tools / "subbench-reports").chmod(0o755)
+    assert _out([client, "--database", "x.db", "values", "--json"], env) == "--database x.db values --json\n"
+    assert _out([client, "sync", "reset", "--yes"], env) == "sync reset --yes\n"

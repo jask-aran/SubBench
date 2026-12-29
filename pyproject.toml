@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "subbench"
-version = "0.3.0"
+version = "0.4.0"
 description = "Estimate API-equivalent entitlement value from coding-agent subscriptions"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,7 +16,8 @@ dependencies = ["plotext>=5.3,<6", "numpy>=1.26", "zstandard>=0.22; python_versi
 dev = ["pytest>=8,<9"]
 
 [project.scripts]
-subbench = "subbench.cli:main"
+# The Go client is `subbench`. This one has the reports it does not.
+subbench-reports = "subbench.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/subbench"]

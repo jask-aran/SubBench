@@ -143,14 +143,23 @@ func credentials() (py.Value, error) {
 
 func trimmed(v py.Value) string { return strings.TrimSpace(v.Text()) }
 
-// claudeUsage is the usage response, with the plan and account the normaliser needs.
-func (m *Memory) claudeUsage() (*py.Dict, error) {
+// claudeLogin is the stored Claude login, if it can still be used.
+func claudeLogin() (py.Value, error) {
 	oauth, err := credentials()
 	if err != nil {
-		return nil, err
+		return oauth, err
 	}
 	if expires := oauth.Get("expiresAt"); expires.IsNum() && expires.Num()/1000 < epoch() {
-		return nil, errors.New("the stored Claude login has expired; open Claude Code once to refresh it")
+		return oauth, errors.New("the stored Claude login has expired; open Claude Code once to refresh it")
+	}
+	return oauth, nil
+}
+
+// claudeUsage is the usage response, with the plan and account the normaliser needs.
+func (m *Memory) claudeUsage() (*py.Dict, error) {
+	oauth, err := claudeLogin()
+	if err != nil {
+		return nil, err
 	}
 	headers := func() map[string]string {
 		return map[string]string{"Authorization": "Bearer " + oauth.Get("accessToken").Text(), "anthropic-beta": "oauth-2025-04-20"}
@@ -409,7 +418,8 @@ func codexMeter() ([]store.Window, error) {
 	return codexWindows(payload, account), nil
 }
 
-func codexUsage() (py.Value, error) {
+// codexLogin is the stored ChatGPT login's tokens, if they can still be used.
+func codexLogin() (py.Value, error) {
 	path := usage.AuthFile()
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -427,7 +437,15 @@ func codexUsage() (py.Value, error) {
 	if expires, ok := usage.JWT(access).Get("exp").Float(); ok && expires < epoch() {
 		return py.Value{}, errors.New("the stored Codex login has expired; run Codex once to refresh it")
 	}
-	headers := map[string]string{"Authorization": "Bearer " + access, "User-Agent": "codex-cli", "OAI-Product-Sku": "codex"}
+	return tokens, nil
+}
+
+func codexUsage() (py.Value, error) {
+	tokens, err := codexLogin()
+	if err != nil {
+		return py.Value{}, err
+	}
+	headers := map[string]string{"Authorization": "Bearer " + tokens.Get("access_token").Text(), "User-Agent": "codex-cli", "OAI-Product-Sku": "codex"}
 	if id := tokens.Get("account_id"); id.Truthy() {
 		headers["ChatGPT-Account-ID"] = id.String()
 	}
