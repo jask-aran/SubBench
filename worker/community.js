@@ -32,9 +32,9 @@ export const MIN_MACHINES = 5; // before a figure is shown
 // million a day for the whole account. Past this share the public waits until tomorrow, and
 // nothing else is affected. How often a machine sends and how often the figures are pooled
 // both follow from it, so they slow down as machines join.
-const ROWS_PER_DAY = 40000;
+export const ROWS_PER_DAY = 40000;
 const READS_PER_DAY = 2000000;
-const ROWS_PER_SEND = 6;
+export const ROWS_PER_SEND = 6;
 const MAX_SENDS = 24;
 const MACHINES_PER_DAY = 500;
 

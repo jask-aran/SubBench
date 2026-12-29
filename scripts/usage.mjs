@@ -4,13 +4,13 @@
 //
 //   CLOUDFLARE_API_TOKEN=... CLOUDFLARE_ACCOUNT_ID=... node scripts/usage.mjs [--issue]
 //
-// The token needs Account Analytics: Read. The limits are per account, so other Workers count.
+// The token needs Account Analytics: Read and D1: Read. The limits are per account, so other Workers count.
 import { execFileSync } from "node:child_process";
+import { ROWS_PER_DAY, ROWS_PER_SEND } from "../worker/community.js";
 
 const LIMITS = { "Worker requests": 100_000, "database rows read": 5_000_000, "database rows written": 100_000 };
 const WARN = 0.7;
 const TITLE = "Cloudflare limits: action needed";
-const SITE = "https://subbench.jask-aran.com";
 
 async function used() {
   const query = `query ($account: string!, $day: Date!) { viewer { accounts(filter: { accountTag: $account }) {
@@ -37,12 +37,19 @@ for (const [name, count] of Object.entries(await used())) {
   console.log(`${name}: ${count.toLocaleString("en")} of ${LIMITS[name].toLocaleString("en")} (${(share * 100).toFixed(1)}%)`);
   if (share >= WARN) lines.push(`- **${name}** are at ${Math.round(share * 100)}% of the free daily limit.${share >= 1 ? " Cloudflare refuses them until 00:00 UTC." : ""}`);
 }
-const answer = await fetch(`${SITE}/api/health`, { headers: { "user-agent": "subbench-usage-check" } }).catch((error) => ({ status: String(error.cause ?? error) }));
-console.log(`site status: ${answer.status}, cf-mitigated: ${answer.headers?.get("cf-mitigated")}`);
-const site = answer.ok ? await answer.json() : null;
-if (!site) lines.push(`- ${SITE} does not answer.`);
-else if (site.submissions_full) lines.push("- **Public submissions** have used their share of the database today, so collectors wait until tomorrow. `ROWS_PER_DAY` in `worker/community.js` is that share.");
-console.log(site ? `site answers${site.submissions_full ? ", submissions full for today" : ""}` : "site does not answer");
+// The database is read through Cloudflare's API: Bot Fight Mode refuses GitHub's machines on the site itself.
+const state = await fetch(`https://api.cloudflare.com/client/v4/accounts/${process.env.CLOUDFLARE_ACCOUNT_ID}/d1/database/0f4f6728-405c-4594-b627-7a9a2e3875e7/query`, {
+  method: "POST", headers: { authorization: `Bearer ${process.env.CLOUDFLARE_API_TOKEN}`, "content-type": "application/json" },
+  body: JSON.stringify({ sql: "SELECT (SELECT rows FROM community_days WHERE day = date('now')) AS rows, (SELECT pooled_at FROM community_state) AS pooled_at" }),
+}).then((response) => response.json());
+const row = state.result?.[0]?.results?.[0];
+console.log(row ? `submissions today: ${row.rows ?? 0} rows, last pooled ${row.pooled_at}` : `the database did not answer: ${JSON.stringify(state.errors)}`);
+if (!row) lines.push(`- The database did not answer: ${JSON.stringify(state.errors)}`);
+else {
+  if (row.rows + ROWS_PER_SEND > ROWS_PER_DAY) lines.push("- **Public submissions** have used their share of the database today, so collectors wait until tomorrow. `ROWS_PER_DAY` in `worker/community.js` is that share.");
+  // The Worker pools at least once a day.
+  if (Date.now() - Date.parse(row.pooled_at) > 26 * 3600000) lines.push(`- **The Worker** has not pooled the figures since ${row.pooled_at}, so it is probably not running.`);
+}
 
 if (process.argv.includes("--issue")) {
   const gh = (...args) => execFileSync("gh", args, { encoding: "utf8" }).trim();

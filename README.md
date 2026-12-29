@@ -498,7 +498,7 @@ The public can add at most 40,000 database rows a day. The Cloudflare Free plan 
 When a limit is used up, the Worker refuses and says how long is left until 00:00 UTC. The
 collector then waits that long, plus up to an hour at random. `subbench doctor` shows it. Every
 hour `.github/workflows/usage.yml` reads the account's usage, and opens an issue for the owner
-at 70% of a limit, when submissions are full, or when the site does not answer.
+at 70% of a limit, when submissions are full, or when the Worker has not pooled for a day.
 
 ### The owner's report
 
