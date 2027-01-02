@@ -213,7 +213,7 @@ export function boxGestures(chart: any, element: HTMLElement) {
       if (slide) {
         const { right, up } = sides(), scale = now!.size / element.clientHeight;
         show([now!.alpha, now!.beta, now!.size, ...near(now!.center.map((v, i) => v - right[i] * dx * scale + up[i] * dy * scale), now!.size)]);
-      } else show([clamp(now!.alpha + dy * 0.3, rules.minAlpha, rules.maxAlpha), clamp(now!.beta + dx * 0.3, rules.minBeta, rules.maxBeta), now!.size, ...now!.center]);
+      } else show([clamp(now!.alpha + dy * 0.3, rules.minAlpha, rules.maxAlpha), clamp(now!.beta - dx * 0.3, rules.minBeta, rules.maxBeta), now!.size, ...now!.center]);
     },
     reset: () => { if (now) ease.to(list(start())); },
   });

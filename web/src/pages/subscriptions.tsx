@@ -22,7 +22,7 @@ import { summaryCards, visibleEstimates, valueLines, mixByWindow } from "../lib/
 // @ts-ignore
 import { activePromotion, promotionOf, usualFiveHour } from "../lib/plans.js";
 // @ts-ignore
-import { points as metricPoints, matchModel, sourceOf } from "../lib/frontier.js";
+import { points as metricPoints, matchModel, sourceOf, sourceDate } from "../lib/frontier.js";
 
 /*
  * Subscriptions, the home page: what each plan is worth, in two views. Latest is the best figure there is now: a card for
@@ -137,7 +137,7 @@ function Subscriptions() {
   // The title is the two axes and nothing else, so it follows every choice.
   const title = () => overTime() ? `API equivalent value per ${limit() === "weekly" ? "week" : "5 hours"}`
     : `${metric()?.label ?? "Score"} vs ${MEASURES.find((m) => m.value === measure())!.label.toLowerCase()}`;
-  const source = () => view() === "value" ? "Measured by SubBench" : `Scores and costs: ${sourceOf(metric())}`;
+  const source = () => view() === "value" ? "Measured by SubBench" : `Scores and costs: ${sourceOf(metric())}${sourceDate(metric(), index()?.bundle?.sources) ? `, ${shortDate(sourceDate(metric(), index()!.bundle.sources))}` : ""}`;
   // What a picture of the chart holds: every plan at its full colour, whichever one the pointer is on.
   const shared = (): Shared => ({ title: title(), source: source(), option: overTime() ? (size) => valueOption(size)
     : (size) => optionPlans({ plans: series(), size, labels: names(), basis: basis(), score: scoreAxis() }) });

@@ -1,57 +1,31 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Refresh DeepSWE, FrontierCode and CodeBench. Each source stands alone: one that fails, or that suddenly has less than
+# half its rows, keeps its last good file while the others refresh. The names of those that failed go to $FAILED_SOURCES,
+# a file, when it is set.
+set -uo pipefail
+cd "$(dirname "$0")"
 
-# Update leaderboard.json from DeepSWE Datacurve's live leaderboard.
-# Usage: ./update.sh
-# Output: overwrites leaderboard.json with transformed data.
-
-DEEPSWE_URL="https://deepswe.datacurve.ai/artifacts/v1.1/leaderboard-live.json"
-DEEPSWE_OUT="leaderboard.json"
-
-FRONTIERCODE_OUT="frontiercode-data.json"
-
-curl -sfL "$DEEPSWE_URL" | python3 -c "
+refresh() { # refresh NAME FILE COMMAND...
+  local name=$1 file=$2; shift 2
+  if "$@" > "$file.new" && python3 - "$file" "$file.new" <<'PY'
 import json, sys
+def rows(path):
+    data = json.load(open(path))
+    return len(data["data"]["results"] if "data" in data else data["results"])
+new = rows(sys.argv[2])
+try: old = rows(sys.argv[1])
+except (OSError, ValueError, KeyError, TypeError): old = 0
+print(f"{new} rows, {old} before", file=sys.stderr)
+sys.exit(new == 0 or new < old / 2)
+PY
+  then mv "$file.new" "$file"; echo "Refreshed $name"
+  else
+    rm -f "$file.new"
+    echo "::error::$name was not refreshed; its last good data stays"
+    if [ -n "${FAILED_SOURCES:-}" ]; then echo "$name" >> "$FAILED_SOURCES"; fi
+  fi
+}
 
-data = json.load(sys.stdin)
-rows = data['rows']
-
-# Transform to the schema expected by index.html
-out = []
-for r in rows:
-    out.append({
-        'model': r['model'],
-        'effort': r['reasoning_effort'] or 'default',
-        'p1': r['pass_at_1'],
-        'p4': r['pass_at_4'],
-        'cost': r['mean_cost_usd'],
-        'dur': r['mean_duration_seconds'],
-        'outTok': r['mean_output_tokens'],
-        'inTok': r['mean_input_tokens'],
-        'steps': r['mean_agent_steps'],
-    })
-
-# Sort by model then by effort order (same as JS)
-effort_order = {'low': 0, 'medium': 1, 'high': 2, 'xhigh': 3, 'max': 4, 'default': 2}
-out.sort(key=lambda r: (r['model'], effort_order.get(r['effort'], 5)))
-
-with open('$DEEPSWE_OUT', 'w') as f:
-    json.dump(out, f, indent=2)
-
-print(f'Wrote {len(out)} configs to $DEEPSWE_OUT')
-print(f'Generated at: {data.get(\"generated_at\", \"unknown\")}')
-"
-
-# Collect FrontierCode leaderboard
-uv run python frontier_code.py --compact > "$FRONTIERCODE_OUT"
-echo "Wrote FrontierCode leaderboard to $FRONTIERCODE_OUT"
-
-# Collect CodeBench. If xAI changes or blocks the page, the last good file stays and the other sources still refresh.
-CODEBENCH_OUT="codebench-data.json"
-if uv run python codebench.py > "$CODEBENCH_OUT.new"; then
-  mv "$CODEBENCH_OUT.new" "$CODEBENCH_OUT"
-  echo "Wrote CodeBench leaderboard to $CODEBENCH_OUT"
-else
-  rm -f "$CODEBENCH_OUT.new"
-  echo "::warning::CodeBench was not refreshed; the last good data stays"
-fi
+refresh DeepSWE leaderboard.json uv run --locked python deepswe.py
+refresh FrontierCode frontiercode-data.json uv run --locked python frontier_code.py --all-efforts --compact
+refresh CodeBench codebench-data.json uv run --locked python codebench.py

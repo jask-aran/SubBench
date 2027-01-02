@@ -304,6 +304,7 @@ def collect(args: argparse.Namespace) -> tuple[list[Path], dict[str, Any]]:
             raise ArchiveError("Automatic model discovery requires the catalogue")
 
         known_tokens = latest_eval_tokens(paths(args.data_dir)[1])
+        eval_pages: dict[str, Any] = {}
         for batch_number, slugs in enumerate(batch_slugs(selected_slugs), start=1):
             job = {
                 "type": "models", "slugs": slugs,
@@ -313,7 +314,7 @@ def collect(args: argparse.Namespace) -> tuple[list[Path], dict[str, Any]]:
             response = scraper.extract_models(
                 slugs, timeout=args.timeout,
                 evaluation_reference_model=args.evaluation_reference_model, verbose=True,
-                known_tokens=known_tokens,
+                known_tokens=known_tokens, eval_pages=eval_pages,
             )
             persisted = persist(args.data_dir, job, response)
             written.append(persisted.path)

@@ -236,6 +236,9 @@ export function variantOf(entity, observation) {
 
 export function baseKey(entity, observation) {
   if (entity.agent) return entity.agent;
+  // Ids are not regular ("deepseek-v4-1-flash" is the max of "deepseek-v4-1-flash-1214-high"), and the names are.
+  const named = /^(.+?)\s*\((?:max|xhigh|high|medium|low|minimal|non-reasoning|persistent)\)$/i.exec(entity.label ?? "");
+  if (named) return named[1].toLowerCase().replace(/[^a-z0-9]+/g, "-");
   const variant = observation?.variant;
   if (variant && !["default", "max"].includes(variant)) return entity.id.replace(new RegExp(`-${variant}$`), "");
   return entity.id.replace(/-(?:non-reasoning|xhigh|high|medium|low)$/, "");
@@ -346,8 +349,15 @@ export function rankCorrelation(pairs) {
   return xx && yy ? xy / Math.sqrt(xx * yy) : 0;
 }
 
-// Who publishes a benchmark, from its group: "AA indexes" and "AA benchmarks" are both Artificial Analysis.
+// Who publishes a benchmark. Every benchmark of agents, and each group that starts with "AA", is Artificial Analysis's.
 export function sourceOf(metric) {
   const word = String(metric?.group ?? "").split(" ")[0];
-  return word === "AA" ? "Artificial Analysis" : word || "the benchmark's publisher";
+  return word === "AA" || metric?.entity_type === "agent" ? "Artificial Analysis" : word || "the benchmark's publisher";
+}
+
+// The day of a benchmark's results: its publisher's own date where it gives one, else the day they were collected.
+export function sourceDate(metric, sources) {
+  const source = { "Artificial Analysis": "aa", DeepSWE: "deepswe", FrontierCode: "frontiercode", CodeBench: "codebench" }[sourceOf(metric)];
+  const found = sources?.[source];
+  return found?.updated_at ?? found?.collected_at ?? null;
 }

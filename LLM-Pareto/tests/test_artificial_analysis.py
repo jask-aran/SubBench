@@ -188,11 +188,21 @@ class RebuiltEvaluationsTest(unittest.TestCase):
         record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
         self.assertTrue(aa.carry_eval_tokens(record, known))
 
-    def test_an_unknown_evaluation_stops_the_scrape(self) -> None:
+    def test_an_unknown_evaluation_is_left_out_and_named(self) -> None:
         record = self.record()
-        record["intelligenceIndexCostPerTask"]["evaluations"].append({"slug": "new-eval", "weightedCostPerTask": 0.1})
-        with self.assertRaises(aa.ExtractionError):
-            aa.index_evaluations(record)
+        record["intelligenceIndexCostPerTask"]["evaluations"].append({"slug": "new-bench", "weightedCostPerTask": 0.1})
+        self.assertEqual([row["slug"] for row in aa.index_evaluations(record)], ["terminalbench-4-0"])
+        self.assertEqual(aa.unknown_evaluations([record]), ["new-bench"])
+
+    def test_an_evaluations_own_page_gives_tokens_and_time(self) -> None:
+        page = flight_page({"id": "1", "slug": "m", "name": "M", "tokenCounts": {"outputTokens": 66000}, "evalTimePerTask": 90.5},
+                           {"id": "2", "slug": "n", "name": "N", "tokenCounts": {"outputTokens": 0}, "evalTimePerTask": "$undefined"})
+        self.assertEqual(aa.eval_usage(page, "terminalbench-4-0"), {"m": {"output_tokens": 1000.0, "time": 90.5}})
+        records, asked = {"m": self.record()}, []
+        aa._attach_eval_usage(records, 1.0, lambda url: asked.append(url) or page)
+        [row] = aa.index_evaluations(records["m"])
+        self.assertEqual((row["output_tokens_per_task"], row["time_per_task"]), (1000.0, 90.5))
+        self.assertEqual(asked, [f"{aa.BASE}/evaluations/terminalbench-4-0"])
 
 
 class FetchRetryTest(unittest.TestCase):

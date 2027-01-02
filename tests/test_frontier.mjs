@@ -4,8 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { pareto2d, pareto3d, attainmentGrid, bestWithin, solve, normaliseModelName, matchModel, tasksPerEntitlement,
-  indexBundle, points, availableResources, surfaceMetrics } from "../web/src/lib/frontier.js";
+import { pareto2d, pareto3d, attainmentGrid, bestWithin, solve, normaliseModelName, matchModel, tasksPerEntitlement, indexBundle, points, availableResources, surfaceMetrics, baseKey, sourceDate } from "../web/src/lib/frontier.js";
 
 const pt = (id, score, cost, time) => ({ entity: { id, label: id, family: "OpenAI" }, observation: { score, resources: { cost, time } } });
 
@@ -210,4 +209,19 @@ test("a promotion does not change a plan's usual value", () => {
   assert.equal(usualFiveHour([five("2026-12-18T08:50:00Z", 44)], "Claude Pro", now), null);
   assert.equal(activePromotion("claude", now).factor, 2);
   assert.equal(activePromotion("claude", Date.parse("2027-01-04T00:00:00Z")), null);
+});
+
+test("the levels of one model are one group, whatever their ids are", () => {
+  const key = (id, label) => baseKey({ id, label }, {});
+  assert.equal(key("deepseek-v4-1-flash", "DeepSeek V4.1 Flash 1214 (max)"), key("deepseek-v4-1-flash-1214-high", "DeepSeek V4.1 Flash 1214 (high)"));
+  assert.notEqual(key("deepseek-v4-1-flash", "DeepSeek V4.1 Flash 1214 (max)"), key("deepseek-v4-1-flash-1017-high", "DeepSeek V4.1 Flash 1017 (high)"));
+  assert.equal(key("gemini-helium-minimal", "Gemini Helium (minimal)"), key("gemini-helium", "Gemini Helium (xhigh)"));
+});
+
+test("a benchmark is dated by its publisher", () => {
+  const sources = { aa: { collected_at: "2027-01-02" }, deepswe: { updated_at: "2026-09-22" } };
+  assert.equal(sourceDate({ group: "DeepSWE" }, sources), "2026-09-22");
+  assert.equal(sourceDate({ group: "AA indexes" }, sources), "2027-01-02");
+  assert.equal(sourceDate({ group: "Benchmarks", entity_type: "agent" }, sources), "2027-01-02");
+  assert.equal(sourceDate({ group: "CodeBench" }, sources), null);
 });

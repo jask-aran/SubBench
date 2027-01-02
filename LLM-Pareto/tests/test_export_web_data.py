@@ -61,6 +61,27 @@ class SlugResolverTest(unittest.TestCase):
         self.assertEqual(join("Opus 5.6", "max"), "claude-opus-5-6")
         self.assertEqual(join("Opus 5.6", "low"), "claude-opus-5-6-low")
 
+    def test_an_effort_joins_the_entity_of_that_effort(self) -> None:
+        entities = {"model": {
+            "gemini-4-neon": {"id": "gemini-4-neon", "label": "Gemini 4 Neon (xhigh)"},
+            "claude-opus-5-6": {"id": "claude-opus-5-6", "label": "Claude Opus 5.6 (max)"},
+            "claude-opus-5-6-xhigh": {"id": "claude-opus-5-6-xhigh", "label": "Claude Opus 5.6 (xhigh)"},
+            "deepseek-v4-1-flash": {"id": "deepseek-v4-1-flash", "label": "DeepSeek V4.1 Flash 1214 (max)"},
+            "reflection-beam": {"id": "reflection-beam", "label": "Beam 1.0"},
+            "muse-wonder": {"id": "muse-wonder", "label": "Muse Wonder (max)"},
+        }}
+        join = lambda *row: self.export.benchmark_entity(self.export.SlugResolver(entities), *row)[0]
+        self.assertEqual(join("Claude Opus 5.6", "xhigh"), "claude-opus-5-6-xhigh")
+        self.assertEqual(join("Claude Opus 5.6", "max"), "claude-opus-5-6")
+        self.assertEqual(join("Gemini 4 Neon", "max"), "gemini-4-neon-max")  # the plain id is its xhigh
+        self.assertEqual(join("DeepSeek V4.1 Flash 1214", "max"), "deepseek-v4-1-flash")
+        self.assertEqual(join("Beam 1.0", "max"), "reflection-beam")
+        self.assertEqual(join("Beam 1.0", "low"), "reflection-beam-low")
+        self.assertEqual(join("SWE-1.7", "na"), "swe-1-7")
+        self.assertEqual(join("Muse Wonder 1.0", "max"), "muse-wonder")
+        self.assertEqual(join("Claude Opus 5", "max"), "claude-opus-5")
+        self.assertEqual(join("Claude Opus 5", "low"), "claude-opus-5-low")
+
 
 if __name__ == "__main__":
     unittest.main()

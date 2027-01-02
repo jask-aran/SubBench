@@ -142,6 +142,10 @@ FAMILY_PREFIXES = (
 )
 
 
+# A benchmark that fewer models than this have compares nothing: Artificial Analysis is retiring it.
+FEWEST_MODELS = 5
+
+
 def utc_now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
 
@@ -224,6 +228,7 @@ AGENT_COMPONENT_LABELS = {
     "terminal-bench-v4": "Terminal-Bench v4",
     "swe-atlas-qna": "SWE-Atlas-QnA",
     "frontiercode-v1.1-main": "FrontierCode v1.1",
+    "frontiercode-v2.0": "FrontierCode v2.0",
 }
 # Metric ids of components this bundle published before, kept so links to them still work.
 LEGACY_AGENT_METRICS = {
@@ -243,19 +248,15 @@ def display_name(slug: str) -> str:
     upper = {"gpt", "glm", "oss", "ai", "v4", "v3", "k3", "k2"}
     out = []
     for word in words:
-        if word.lower() in upper:
+        if word.lower() == "deepseek":
+            out.append("DeepSeek")
+        elif word.lower() in upper:
             out.append(word.upper())
         elif out and out[-1] in {"GPT", "GLM"} and word[:1].isdigit():
             out[-1] = f"{out[-1]}-{word}"
         else:
             out.append(word[:1].upper() + word[1:])
     return " ".join(out)
-
-
-def deep_effort_slug(model: str, effort: str) -> str:
-    if effort in {"max", "default"}:
-        return model
-    return f"{model}-{effort}"
 
 
 def normalise_slug(value: str) -> str:
@@ -274,16 +275,25 @@ class SlugResolver:
 
     def __init__(self, entities: dict[str, dict[str, dict[str, Any]]]) -> None:
         self.ids: dict[str, str] = {}
+        self.with_level: set[str] = set()
+        self.names: dict[str, str] = {}
         labels: dict[str, set[str]] = defaultdict(set)
         for entity in entities["model"].values():
             identifier = entity["id"]
             self.ids.setdefault(normalise_slug(identifier), identifier)
             label = entity.get("label")
             if isinstance(label, str):
+                self.names[identifier] = re.split(r" \(", label, maxsplit=1)[0]
+                if re.search(r"\((max|xhigh|high|medium|low|minimal|non-reasoning)\b", label, re.IGNORECASE):
+                    self.with_level.add(identifier)
                 for text in (label, re.split(r" \(", label, maxsplit=1)[0]):
                     if key := normalise_slug(text):
                         labels[key].add(identifier)
         self.labels = {key: next(iter(values)) for key, values in labels.items() if len(values) == 1}
+
+    def levelled(self, key: str) -> bool:
+        """Whether the entity with this id has an effort level in its label."""
+        return key in self.with_level
 
     def knows(self, name: str) -> bool:
         key = normalise_slug(name)
@@ -294,21 +304,38 @@ class SlugResolver:
         return self.ids.get(key) or self.labels.get(key) or key
 
 
+# A model that a source names in another way than Artificial Analysis does.
+ALIASES = {"Muse Wonder 1.0": "Muse Wonder"}
+
+
+def benchmark_entity(resolver: SlugResolver, model: str, effort: str | None) -> tuple[str, str]:
+    """The entity id and label for a model at one effort, as a benchmark names them.
+
+    Artificial Analysis gives a model's highest level the plain id, whatever that level is, so "Gemini 4 Neon" is
+    its xhigh. The label with the effort in it is therefore matched first, and a plain id only where no label has it.
+    """
+    model = ALIASES.get(model, model)
+    if effort in {None, "default", "na"}:
+        return resolver.resolve(model), model
+    effort = "non-reasoning" if effort == "none" else effort
+    label = f"{model} ({effort})"
+    if resolver.knows(label):
+        return resolver.resolve(label), label
+    # The spelling that the model's other levels already have, so that all of them are one model on a chart.
+    key = resolver.resolve(model)
+    label = f"{resolver.names.get(key, model)} ({effort})"
+    # One entry on Artificial Analysis with no level in its name: the model has no levels there.
+    return (key if effort == "max" and not resolver.levelled(key) else f"{key}-{effort}"), label
+
+
 def codebench_entity(resolver: SlugResolver, model: str, effort: str | None) -> tuple[str, str]:
     """The entity id and label for a CodeBench row, which leaves out "Claude" and the Gemini generation."""
     if re.match(r"(Fable|Opus|Sonnet|Haiku)\b", model):
         model = f"Claude {model}"
     elif model.startswith("Gemini ") and not resolver.knows(model):
         longer = model.replace("Gemini ", "Gemini 4 ", 1)
-        model = longer if resolver.knows(longer) else model
-    if effort is None:
-        return resolver.resolve(model), model
-    effort = "non-reasoning" if effort == "none" else effort
-    label = f"{model} ({effort})"
-    # A model's highest level has the plain id, whatever that level is, so the label is matched first.
-    if resolver.knows(label):
-        return resolver.resolve(label), label
-    return deep_effort_slug(normalise_slug(model), effort), label
+        model = longer if resolver.knows(longer) or resolver.knows(f"{longer} ({effort})") else model
+    return benchmark_entity(resolver, model, effort)
 
 
 def observation(
@@ -499,6 +526,9 @@ def main() -> None:
         for source_key, value in (model.get("intelligence_evaluations") or {}).items():
             if source_key not in BENCHMARKS or value is None:
                 continue
+            # The same score as the index's own evaluation of that name, which has its cost too.
+            if source_key == "aa_omniscience" and any(row.get("slug") == "omniscience" for row in model.get("index_evaluations") or []):
+                continue
             metric_id = BENCHMARKS[source_key][0]
             benchmark_resources = {}
             if metric_id in weighted_costs:
@@ -541,14 +571,14 @@ def main() -> None:
             metric_counts[metric_id] += 1
 
     resolver = SlugResolver(entities)
-    deepswe_rows = json.loads(DEEPSWE_PATH.read_text(encoding="utf-8"))
-    for row in deepswe_rows:
-        slug = resolver.resolve(deep_effort_slug(row["model"], row["effort"]))
+    deepswe = json.loads(DEEPSWE_PATH.read_text(encoding="utf-8"))
+    for row in deepswe["results"]:
+        slug, label = benchmark_entity(resolver, display_name(row["model"]), row["effort"])
         if slug not in entities["model"]:
             family = infer_family(row["model"])
             entities["model"][slug] = {
                 "id": slug,
-                "label": f"{display_name(row['model'])} ({row['effort']})",
+                "label": label,
                 "slug": slug,
                 "family": family,
                 "provider": None,
@@ -590,13 +620,14 @@ def main() -> None:
     if FRONTIERCODE_PATH.exists():
         fc_data = json.loads(FRONTIERCODE_PATH.read_text(encoding="utf-8"))
         if fc_data.get("status") == "success":
+            resolver = SlugResolver(entities)  # again, to join the models that DeepSWE added
             for row in fc_data["data"]["results"]:
-                slug = resolver.resolve(row["model"])
+                slug, label = benchmark_entity(resolver, row["model"], row["reasoning_effort"])
                 if slug not in entities["model"]:
                     family = infer_family(row["model"])
                     entities["model"][slug] = {
                         "id": slug,
-                        "label": row["model"],
+                        "label": label,
                         "slug": slug,
                         "family": family,
                         "provider": None,
@@ -787,8 +818,10 @@ def main() -> None:
     metrics = [
         {**metric, "count": metric_counts.get(metric["id"], 0)}
         for metric in metrics
-        if metric_counts.get(metric["id"], 0)
+        if metric_counts.get(metric["id"], 0) >= FEWEST_MODELS
     ]
+    kept = {metric["id"] for metric in metrics}
+    observations = [row for row in observations if row["metric_id"] in kept]
     payload = {
         "schema_version": 1,
         "generated_at": utc_now(),
@@ -804,21 +837,13 @@ def main() -> None:
             },
             "deepswe": {
                 "label": "DeepSWE Datacurve",
-                "updated_at": datetime.fromtimestamp(
-                    DEEPSWE_PATH.stat().st_mtime, timezone.utc
-                )
-                .isoformat(timespec="seconds")
-                .replace("+00:00", "Z"),
+                "updated_at": deepswe["generated_at"],
             },
             **(
                 {
                     "frontiercode": {
                         "label": "FrontierCode",
-                        "updated_at": datetime.fromtimestamp(
-                            FRONTIERCODE_PATH.stat().st_mtime, timezone.utc
-                        )
-                        .isoformat(timespec="seconds")
-                        .replace("+00:00", "Z"),
+                        "updated_at": json.loads(FRONTIERCODE_PATH.read_text(encoding="utf-8"))["collected_at"],
                     }
                 }
                 if FRONTIERCODE_PATH.exists()

@@ -207,9 +207,10 @@ def fetch(url: str, timeout: float = 30.0) -> str:
         url,
         headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/xhtml+xml"},
     )
-    for delay in (*FETCH_RETRY_DELAYS, None):
+    # A page comes in under a second, so a silent connection is dropped early and asked again.
+    for share, delay in ((1 / 3, FETCH_RETRY_DELAYS[0]), (2 / 3, FETCH_RETRY_DELAYS[1]), (1, None)):
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with urllib.request.urlopen(request, timeout=timeout * share) as response:
                 charset = response.headers.get_content_charset() or "utf-8"
                 return response.read().decode(charset, errors="replace")
         except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
@@ -565,6 +566,8 @@ INDEX_EVALUATIONS: dict[str, tuple[float, int, str, tuple[str, ...]]] = {
 }
 
 
+# Where a record keeps what the evaluations' own pages say about it: slug -> tokens and time per task.
+EVAL_USAGE_KEY = "subbenchEvalUsage"
 # Where a record keeps the tokens per task carried forward from an earlier collection.
 CARRIED_TOKENS_KEY = "subbenchCarriedOutputTokensPerTask"
 
@@ -600,9 +603,9 @@ def _dig(record: dict[str, Any], path: tuple[str, ...]) -> Any:
 def _rebuilt_index_evaluations(model: dict[str, Any], weighted: dict[str, Any]) -> list[dict[str, Any]]:
     """The per-evaluation rows, computed as the site computes them (see INDEX_EVALUATIONS).
 
-    Cost and score come from every model record. Tokens and time need canonicalEvalTokenCounts,
-    which AA's pages carry only for the ~29 models its charts show by default; for the others
-    they are None.
+    Cost and score come from every model record. Tokens and time come from the evaluations' own
+    pages, which carry them only for the ~29 models their charts show by default; for the others
+    they are None. An evaluation that INDEX_EVALUATIONS lacks is left out, and `check` names it.
     """
     counts = model.get("canonicalEvalTokenCounts") or {}
     carried = model.get(CARRIED_TOKENS_KEY) or {}
@@ -615,7 +618,7 @@ def _rebuilt_index_evaluations(model: dict[str, Any], weighted: dict[str, Any]) 
             continue
         known = INDEX_EVALUATIONS.get(slug)
         if known is None:
-            raise ExtractionError(f"Unknown Intelligence Index evaluation {slug!r}; add it to INDEX_EVALUATIONS")
+            continue
         weight, tasks, token_key, score_path = known
         tokens = counts.get(token_key) or {}
         per_task = (
@@ -623,12 +626,14 @@ def _rebuilt_index_evaluations(model: dict[str, Any], weighted: dict[str, Any]) 
             if isinstance(tokens.get("answer"), (int, float)) and isinstance(tokens.get("reasoning"), (int, float))
             else carried.get(slug)
         )
+        usage = (model.get(EVAL_USAGE_KEY) or {}).get(slug) or {}
+        per_task = usage.get("output_tokens", per_task)
         rows.append({
             "slug": slug,
             "label": INDEX_EVALUATION_LABELS.get(slug) or slug.replace("-", " ").title(),
             "score": _dig(model, score_path),
             "cost_per_task": weighted_cost / weight if isinstance(weighted_cost, (int, float)) else None,
-            "time_per_task": per_task / speed if per_task is not None and speed else None,
+            "time_per_task": usage.get("time") or (per_task / speed if per_task is not None and speed else None),
             "output_tokens_per_task": per_task,
             "weighted_cost_per_task": weighted_cost,
         })
@@ -662,26 +667,59 @@ def index_evaluations(model: dict[str, Any] | None) -> list[dict[str, Any]]:
     return rows
 
 
-EVAL_TOKENS_URL = f"{BASE}/evaluations/terminalbench-4-0"
+# An evaluation's page where its address is not its slug.
+EVALUATION_PAGES = {"critpt-v2-hard": "critpt-v2"}
 
 
-def _attach_eval_token_counts(records: dict[str, dict[str, Any]], timeout: float, fetcher: Any = None) -> None:
-    """Add canonicalEvalTokenCounts to the records that an evaluation page carries it for.
+def unknown_evaluations(records: Iterable[dict[str, Any]]) -> list[str]:
+    """Evaluations that AA counts in the index and INDEX_EVALUATIONS does not have."""
+    return sorted({
+        item["slug"]
+        for record in records
+        for item in ((record.get("intelligenceIndexCostPerTask") or {}).get("evaluations") or [])
+        if item.get("slug") and item["slug"] not in INDEX_EVALUATIONS
+    })
 
-    The model pages leave it out; an evaluation page has it for the models its chart shows by
-    default (all evaluation pages show the same set). Without it a model keeps its cost and
-    score per evaluation, but not its tokens or time, so a failed fetch is not fatal.
-    """
-    if all({"canonicalEvalTokenCounts", "intelligenceIndexEvaluations"} & set(record) for record in records.values()):
-        return
-    try:
-        page = (fetcher or (lambda url: fetch(url, timeout)))(EVAL_TOKENS_URL)
-    except ExtractionError:
-        return
+
+def eval_usage(page: str, slug: str) -> dict[str, dict[str, float]]:
+    """Each model's output tokens and time per task on one evaluation, from that evaluation's page."""
+    tasks = INDEX_EVALUATIONS[slug][1]
+    usage: dict[str, dict[str, float]] = {}
     for obj in extract_embedded_objects(page):
-        slug = obj.get("slug")
-        if slug in records and isinstance(obj.get("canonicalEvalTokenCounts"), dict):
-            records[slug].setdefault("canonicalEvalTokenCounts", obj["canonicalEvalTokenCounts"])
+        tokens = obj.get("tokenCounts")
+        if not isinstance(obj.get("slug"), str) or not isinstance(tokens, dict):
+            continue
+        found = {}
+        if isinstance(tokens.get("outputTokens"), (int, float)) and tokens["outputTokens"] > 0:
+            found["output_tokens"] = tokens["outputTokens"] / tasks
+        if isinstance(obj.get("evalTimePerTask"), (int, float)) and obj["evalTimePerTask"] > 0:
+            found["time"] = obj["evalTimePerTask"]
+        if found:
+            usage[obj["slug"]] = found
+    return usage
+
+
+def _attach_eval_usage(records: dict[str, dict[str, Any]], timeout: float, fetcher: Any = None, pages: dict[str, Any] | None = None) -> None:
+    """Add the tokens and time per task from each evaluation's own page (since 2026-12).
+
+    Without them a model keeps its cost and score per evaluation, so a failed fetch is not fatal.
+    `pages` keeps what was read, for the next batch of models.
+    """
+    pages = {} if pages is None else pages
+    for slug in INDEX_EVALUATIONS:
+        holders = [record for record in records.values() if "intelligenceIndexEvaluations" not in record and any(
+            item.get("slug") == slug for item in ((record.get("intelligenceIndexCostPerTask") or {}).get("evaluations") or []))]
+        if not holders:
+            continue
+        if slug not in pages:
+            url = f"{BASE}/evaluations/{EVALUATION_PAGES.get(slug, slug)}"
+            try:
+                pages[slug] = eval_usage((fetcher or (lambda address: fetch(address, timeout)))(url), slug)
+            except ExtractionError:
+                pages[slug] = {}
+        for record in holders:
+            if found := pages[slug].get(record.get("slug")):
+                record.setdefault(EVAL_USAGE_KEY, {})[slug] = found
 
 
 def collect_model_records(
@@ -1225,6 +1263,7 @@ def extract_models(
     workers: int = 4,
     fetcher: Any = None,
     known_tokens: dict[str, dict[str, float]] | None = None,
+    eval_pages: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Full records for the models. `known_tokens` (model slug -> evaluation slug -> output tokens
     per task, from an earlier collection) fills tokens and time where AA's pages no longer give
@@ -1238,7 +1277,7 @@ def extract_models(
     collected_at = datetime.now(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     wanted = list(dict.fromkeys((*slugs, *([evaluation_reference_model] if evaluation_reference_model else []))))
     records, sources = collect_model_records(wanted, timeout, workers=workers, fetcher=fetcher)
-    _attach_eval_token_counts(records, timeout, fetcher)
+    _attach_eval_usage(records, timeout, fetcher, eval_pages)
     for slug, record in records.items():
         carry_eval_tokens(record, (known_tokens or {}).get(slug))
     evaluation_fields = evaluation_schema({slug: records[slug] for slug in slugs if slug in records} | (
@@ -1284,6 +1323,7 @@ def extract_models(
         "returned_count": len(models),
         "evaluation_reference_model": evaluation_reference_model,
         "evaluation_fields": list(evaluation_fields.values()),
+        "unknown_index_evaluations": unknown_evaluations(records[slug] for slug in slugs if slug in records),
         "sources": {"general": general_url, "coding": coding_url},
         "output_fields": "all" if verbose else selected_fields,
     }
@@ -1335,6 +1375,9 @@ def check(timeout: float = 30.0, sample: int = 3) -> dict[str, Any]:
         slugs = [item["slug"] for item in catalogue[:sample]]
         try:
             models = extract_models(slugs, timeout, verbose=True)["data"]
+            unknown = models["unknown_index_evaluations"]
+            record("index evaluations", not unknown,
+                   f"not collected, add to INDEX_EVALUATIONS: {', '.join(unknown)}" if unknown else "all known", warning=True)
             models = models.get("models") or [models["model"]]
             for model in models:
                 missing = [key for key in ("cost_per_task", "time_per_task", "intelligence_index", "output_tokens_per_task")

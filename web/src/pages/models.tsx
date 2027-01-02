@@ -19,7 +19,7 @@ import { modelLabel } from "../lib/labels.js";
 // @ts-ignore
 import { price, duration, integer, score as fmtScore, shortDate } from "../lib/format.js";
 // @ts-ignore
-import { points as metricPoints, availableResources, RESOURCES, tasksPerEntitlement, baseKey, AXIS_RESOURCES, axisKind, higherIsBetter, axisIsLog, axisValue, scoreLookup, paretoN, rankCorrelation, sourceOf } from "../lib/frontier.js";
+import { points as metricPoints, availableResources, RESOURCES, tasksPerEntitlement, baseKey, AXIS_RESOURCES, axisKind, higherIsBetter, axisIsLog, axisValue, scoreLookup, paretoN, rankCorrelation, sourceOf, sourceDate } from "../lib/frontier.js";
 
 // The fewest models that make a chart worth drawing. A measure that shares fewer with the plotted ones is greyed.
 const FEW = 5;
@@ -451,7 +451,7 @@ function Models() {
     return [...count].sort((a, b) => Number(a[0] === "Other") - Number(b[0] === "Other") || b[1] - a[1])
       .map(([lab]) => ({ label: viaPlans() ? `${lab} via ${via(lab)}` : lab, colour: labColour(lab) as string }));
   });
-  const figureSource = () => `Scores and costs: ${sourceOf(meta())}${index()?.bundle?.generated_at ? `, ${shortDate(index()!.bundle.generated_at)}` : ""}`;
+  const figureSource = () => `Scores and costs: ${sourceOf(meta())}${sourceDate(meta(), index()?.bundle?.sources) ? `, ${shortDate(sourceDate(meta(), index()!.bundle.sources))}` : ""}`;
   // A 3D chart is taken from the page, at the angle the reader turned it to.
   const turned = is3d;
   const shareable = (): Shared => ({ title: figureTitle(), source: figureSource(), option: (size) => chartOption(size), legend: labs(),

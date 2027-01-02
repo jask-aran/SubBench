@@ -19,8 +19,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: client/go.mod
           cache-dependency-path: client/go.sum
@@ -30,15 +30,15 @@ jobs:
     needs: test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
         with:
           go-version-file: client/go.mod
           cache-dependency-path: client/go.sum
       - run: sh packaging/build.sh
       - name: The tag is the version of the program
         run: test "$(dist/bin/subbench-linux-x64 version)" = "subbench ${GITHUB_REF_NAME#v}"
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: dist/bin/subbench-*
       - env:
