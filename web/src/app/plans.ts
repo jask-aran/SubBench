@@ -58,22 +58,26 @@ export const pointLabel = (p: any) => p.entity.label + (p.observation.variant &&
 export const weekPrice = (plan: Plan) => (plan.monthly ? planPrice(plan.name).weekly as number : null);
 
 /**
- * Each plan's tasks on one benchmark (`points` from `points(index, metric)`): per week, or per dollar of the price.
+ * Each plan's tasks on one benchmark (`points` from `points(index, metric)`): per week, per dollar of the price, or what
+ * one task costs on the plan. With `cost`, each provider's API price is a series too, to compare the plans with.
  * A plan's best trade-offs (more tasks and a higher score than any alternative on the same plan) are marked `best`.
  */
-export function planSeries(plans: Plan[], points: any[], o: { perDollar: boolean; metric: any; keep?: (p: any) => boolean }): PlanSeries[] {
-  return plans.map((plan) => {
-    const out = points.filter((p: any) => covers(plans, plan, p.entity) && p.observation.resources?.cost > 0 && (!o.keep || o.keep(p)))
+export function planSeries(plans: Plan[], points: any[], o: { basis: "week" | "dollar" | "cost"; metric: any; keep?: (p: any) => boolean }): PlanSeries[] {
+  const cost = o.basis === "cost";
+  const api = cost ? [...new Set(plans.filter((plan) => plan.monthly).map((plan) => plan.provider))].map((provider) => ({
+    name: `${provider === "claude" ? "Claude" : "OpenAI"} API`, provider, scope: null, value: 1, monthly: null, colour: "var(--chart-text)" }) as Plan) : [];
+  return [...plans.filter((plan) => !cost || weekPrice(plan)), ...api].map((plan) => {
+    const out = points.filter((p: any) => (api.includes(plan) ? plan.provider === providerOf(p.entity) : covers(plans, plan, p.entity)) && p.observation.resources?.cost > 0 && (!o.keep || o.keep(p)))
       .map((p: any) => {
         const week = plan.value / p.observation.resources.cost;
         const wp = weekPrice(plan);
         const dollar = wp ? week / wp : null;
-        return { key: pointKey(p), label: pointLabel(p), short: p.entity.label, group: baseKey(p.entity, p.observation), family: p.entity.family ?? "", tasks: o.perDollar ? dollar ?? 0 : week, score: p.observation.score,
-          hover: hoverHTML(pointLabel(p), [["Plan", plan.name + (plan.monthly ? ` · $${plan.monthly}/mo` : "")], ["Tasks / week", integer(week)],
+        return { key: pointKey(p), label: pointLabel(p), short: p.entity.label, group: baseKey(p.entity, p.observation), family: p.entity.family ?? "", tasks: cost ? (dollar ? 1 / dollar : p.observation.resources.cost) : o.basis === "dollar" ? dollar ?? 0 : week, score: p.observation.score,
+          hover: hoverHTML(pointLabel(p), [["Plan", plan.name + (plan.monthly ? ` · $${plan.monthly}/mo` : "")], ...(api.includes(plan) ? [] : [["Tasks / week", integer(week)] as [string, string]]),
             ...(dollar ? [["Tasks / week / $", dollar < 10 ? dollar.toFixed(1) : integer(dollar)] as [string, string]] : []),
-            [o.metric?.label ?? "Score", fmtScore(p.observation.score, o.metric?.format)], ["Cost / task", price(p.observation.resources.cost)]]), best: false };
+            [o.metric?.label ?? "Score", fmtScore(p.observation.score, o.metric?.format)], ["API cost / task", price(p.observation.resources.cost)], ...(cost && dollar ? [["Your cost / task", price(1 / dollar)] as [string, string]] : [])]), best: false };
       });
-    const keep = new Set(paretoN(out, [(q: any) => q.tasks, (q: any) => q.score], [true, true]).map((q: any) => q.key));
+    const keep = new Set(paretoN(out, [(q: any) => q.tasks, (q: any) => q.score], [!cost, true]).map((q: any) => q.key));
     for (const q of out) q.best = keep.has(q.key);
     // Each plan has its own colour, so no line needs a dash to be told apart.
     return { name: plan.name, colour: plan.colour, dash: false, points: out.filter((q: any) => q.tasks > 0) };

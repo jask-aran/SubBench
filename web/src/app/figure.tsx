@@ -31,7 +31,7 @@ export function Figure(props: { title: string; note?: JSX.Element; legend?: JSX.
 }
 
 export type Shared = {
-  title: string; note: string; source: string;
+  title: string; note?: string; source: string;
   option?: (size: Size) => any;
   /** Used in place of the option, for a chart that must be taken from the page. */
   picture?: (size: Size, scale: number) => Promise<HTMLCanvasElement>;
@@ -68,7 +68,7 @@ async function picture(shared: Shared): Promise<Blob> {
   for (const line of wrap(pen, shared.title, WIDTH - 2 * PAD)) { write(line, PAD, y, title, "--foreground"); y += 34; }
   pen.font = body;
   y -= 6;
-  for (const line of wrap(pen, shared.note, WIDTH - 2 * PAD)) { write(line, PAD, y, body, "--chart-text"); y += 22; }
+  if (shared.note) for (const line of wrap(pen, shared.note, WIDTH - 2 * PAD)) { write(line, PAD, y, body, "--chart-text"); y += 22; }
   let x = PAD;
   if (shared.legend?.length) {
     y += 6;

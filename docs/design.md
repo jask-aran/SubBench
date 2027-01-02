@@ -22,7 +22,9 @@ One face: Archivo. The wordmark alone is in Druk Wide.
 
 - Titles and headline numbers are semi-expanded (112.5%). Text is at normal width.
 - All text is in sentence case. There are no spaced capitals.
-- Say what a number is next to the number: "$2,856 of API use in a typical week".
+- Say what a number is under the number, in a few words: "API equivalent value per week".
+- A chart's title is its two axes: "Intelligence Index vs tasks per week". It follows what the
+  reader chooses. Do not add a sentence that explains the chart.
 
 ## Space
 
@@ -65,7 +67,7 @@ text beside it, or when there is no text. Do not repeat one icon down a list.
 ## Figures
 
 A figure (`Figure` in `web/src/app/figure.tsx`) is a chart that a person can share. The card
-holds the title, one sentence on how to read it, the chart, the address and the source. It holds
+holds the title, the chart, the address and the source. It holds
 no controls. They are in the `Tools` row above it, on the ground.
 
 `ShareMenu` makes the same figure as an image of 2400 × 1536 px, at any window size.

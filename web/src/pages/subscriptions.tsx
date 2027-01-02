@@ -28,11 +28,10 @@ import { points as metricPoints, matchModel, sourceOf } from "../lib/frontier.js
  * outside this page.
  */
 
-type View = "week" | "dollar" | "value";
-const VIEWS: Array<{ id: View; tab: string; title: string }> = [
-  { id: "week", tab: "Tasks a week", title: "How many tasks each plan pays for in a week" },
-  { id: "dollar", tab: "Tasks per dollar", title: "How many tasks a week each dollar pays for" },
-  { id: "value", tab: "Value over time", title: "What one full limit is worth at API prices" },
+type View = "week" | "dollar" | "cost" | "value";
+const VIEWS: Array<{ id: View; tab: string }> = [
+  { id: "week", tab: "Tasks per week" }, { id: "dollar", tab: "Tasks per dollar" },
+  { id: "cost", tab: "Cost per task" }, { id: "value", tab: "Value over time" },
 ];
 const params = new URLSearchParams(location.search);
 
@@ -111,10 +110,11 @@ function Subscriptions() {
     }
     return [...groups.entries()].map(([title, items]) => ({ title, items }));
   });
-  const series = createMemo(() => index() ? planSeries(plans(), metricPoints(index()!, lens()), { perDollar: view() === "dollar", metric: metric() }) : []);
+  const basis = () => view() === "value" ? "week" : view() as "week" | "dollar" | "cost";
+  const series = createMemo(() => index() ? planSeries(plans(), metricPoints(index()!, lens()), { basis: basis(), metric: metric() }) : []);
   const scoreAxis = () => ({ title: metric()?.label ?? "Score", log: false, percent: metric()?.format === "percent", higherBetter: true });
   const planOption = (size: Size) => optionPlans({
-    plans: series(), size, labels: names() && size.width > 640, perDollar: view() === "dollar",
+    plans: series(), size, labels: names() && size.width > 640, basis: basis(),
     labelPlan: focus(),
     score: scoreAxis(),
   });
@@ -129,16 +129,13 @@ function Subscriptions() {
   };
   const trend = createMemo(() => valueLinesOf(trendWindow()));
   const valueOption = (size: Size) => optionValue({ lines: trend(), size });
-  const note = () => {
-    const benchmark = metric()?.label ?? "the benchmark";
-    return view() === "value" ? `The median ${trendWindow() === "weekly" ? "weekly" : "5-hour"} limit of each plan, pooled across accounts.`
-      : view() === "dollar" ? `Score on ${benchmark} against the tasks a week for each dollar of the plan's price. Each line joins the plan's best models.`
-      : `Score on ${benchmark} against the tasks that one weekly limit pays for at API prices. Each line joins the plan's best models.`;
-  };
+  // The title is the two axes and nothing else, so it follows every choice.
+  const title = () => view() === "value" ? `API equivalent value per ${trendWindow() === "weekly" ? "week" : "5 hours"}`
+    : `${metric()?.label ?? "Score"} vs ${asked().tab.toLowerCase()}`;
   const source = () => view() === "value" ? "Measured by SubBench" : `Scores and costs: ${sourceOf(metric())}`;
   // What a picture of the chart holds: every plan at its full colour, whichever one the pointer is on.
-  const shared = (): Shared => ({ title: asked().title, note: note(), source: source(), option: view() === "value" ? valueOption
-    : (size) => optionPlans({ plans: series(), size, labels: names(), perDollar: view() === "dollar", score: scoreAxis() }) });
+  const shared = (): Shared => ({ title: title(), source: source(), option: view() === "value" ? valueOption
+    : (size) => optionPlans({ plans: series(), size, labels: names(), basis: basis(), score: scoreAxis() }) });
   const modelsHref = () => `/models/?view=plans${view() === "dollar" ? "&basis=dollar" : ""}&lens=${encodeURIComponent(lens())}`;
 
   const [limitFilter, setLimitFilter] = createSignal<"weekly" | "five_hour" | "all">("weekly");
@@ -177,16 +174,15 @@ function Subscriptions() {
           <For each={planSummaries()}>{(item) =>
             <article class="sb-inset sb-plan" data-focus={focus() === item.plan.name ? "" : undefined} tabindex="0" {...point(item.plan.name)}>
               <header><h2><Swatch colour={item.plan.colour} />{item.plan.name}</h2>
-                <span>{item.plan.monthly ? `$${item.plan.monthly} a month` : "Scoped limit"}</span></header>
-              <p class="sb-plan-value">{money(item.plan.value)}</p>
-              <p title={item.plan.adjusted ? "Measured during a promotion and divided by its factor, at public API prices" : item.plan.weeks === 1 ? "The only usual week measured in the last 35 days, at public API prices" : "The median week, at public API prices, without weeks in a promotion"}>of API use in {item.plan.adjusted || item.plan.weeks !== 1 ? "a usual week" : "the last usual week"}<Show when={item.plan.multiple}>, <b>{item.plan.multiple! < 10 ? item.plan.multiple!.toFixed(1) : Math.round(item.plan.multiple!)}× the price</b></Show>
-                <Show when={item.plan.machines}>{(n) => <span title="The median of every account that shares its figures"> · {plural(n(), "account")}</span>}</Show></p>
-              <Show when={activePromotion(item.plan.provider)}>{(promotion) =>
-                <p class="sb-plan-promotion"><a href={promotion().url} title="What the provider says about it">{promotion().name}</a>: {promotion().factor}× until {until(promotion().to)}, about <b>{money(item.plan.value * promotion().factor)}</b> a week</p>}</Show>
+                <span>{item.plan.monthly ? `$${item.plan.monthly}/mo` : "Scoped limit"}</span></header>
+              <p class="sb-plan-value">{money(item.plan.value)}<Show when={item.plan.multiple}><span class="sb-badge">{item.plan.multiple! < 10 ? item.plan.multiple!.toFixed(1) : Math.round(item.plan.multiple!)}× price</span></Show></p>
+              <p title={item.plan.adjusted ? "Measured during a promotion and divided by its factor" : "The median of recent weeks, without weeks in a promotion"}>API equivalent value per week<Show when={item.plan.machines}>{(n) => <> · {plural(n(), "account")}</>}</Show></p>
               <dl>
-                <div title={item.usualFiveHour ? "Usual value, without the promotion" : fiveHourTitle(item.fiveHour)}><dt>5-hour limit</dt><dd>{item.usualFiveHour ? money(item.usualFiveHour) : fiveHourText(item.fiveHour)}</dd></div>
+                <div title={item.usualFiveHour ? "Usual value, without the promotion" : fiveHourTitle(item.fiveHour)}><dt>5 hours</dt><dd>{item.usualFiveHour ? money(item.usualFiveHour) : fiveHourText(item.fiveHour)}</dd></div>
                 <Show when={item.live}>{(live: any) =>
-                  <div title={`${range(live())} · from the ${Math.round(live().covered_quota_percent ?? 0)}% of the limit measured so far`}><dt>This week, {Math.round(live().covered_quota_percent ?? 0)}% measured</dt><dd>{money(live().estimate_usd)}</dd></div>}</Show>
+                  <div title={`${range(live())} · from the ${Math.round(live().covered_quota_percent ?? 0)}% of the limit measured so far`}><dt>This week, estimate</dt><dd>{money(live().estimate_usd)}</dd></div>}</Show>
+                <Show when={activePromotion(item.plan.provider)}>{(promotion) =>
+                  <div class="sb-plan-promotion"><dt><a href={promotion().url} title={`${promotion().name}, until ${until(promotion().to)}`}>Holiday {promotion().factor}×, to {dayMonth(promotion().to)}</a></dt><dd>{money(item.plan.value * promotion().factor)}</dd></div>}</Show>
                 <For each={item.scoped}>{(other) =>
                   <div title="A separate weekly limit inside this plan"><dt><Swatch colour={other.colour} />{other.name.split(" · ").slice(1).join(" · ")} limit</dt><dd>{money(other.value)}</dd></div>}</For>
               </dl>
@@ -196,7 +192,7 @@ function Subscriptions() {
     </section>
 
     <Tools label="Chart" end={<>
-      <Show when={view() !== "value"}><a class="sb-chip" href={modelsHref()} title="Open this chart in Models, to add measures, limits and filters">Open in Models</a></Show>
+      <Show when={view() === "week" || view() === "dollar"}><a class="sb-chip" href={modelsHref()} title="Open this chart in Models, to add measures, limits and filters">Open in Models</a></Show>
       <ShareMenu shared={shared} /></>}>
       <Segmented label="View" size="sm" value={view()} onChange={setView} options={VIEWS.map((v) => ({ value: v.id, label: v.tab }))} />
       <Show when={view() !== "value"} fallback={<Segmented label="Limit" size="sm" value={trendWindow()} onChange={setTrendWindow}
@@ -205,12 +201,12 @@ function Subscriptions() {
         <button type="button" class="sb-chip" aria-pressed={names()} onClick={() => setNames(!names())}><Show when={names()} fallback={<SquareIcon />}><SquareCheckIcon /></Show>Model names</button>
       </Show>
     </Tools>
-    <Figure ref={figure} title={asked().title} note={note()} source={source()}
+    <Figure ref={figure} title={title()} source={source()}
       legend={<div class="sb-narrow"><Legend items={(view() === "value" ? trend() : series()).map((line) => ({ label: line.name, colour: line.colour, kind: "dot" as const }))} /></div>}>
       <div class="sb-figure-chart" ref={chartHost} style={chartHeight() ? { height: `${chartHeight()}px` } : undefined}>
         <Show when={!reports.loading && index()} fallback={<Skeleton />}>
           <Show when={view() === "value" ? trend().length : series().length} fallback={<div class="sb-chart-empty">{view() === "value" ? "No confirmed windows yet" : "No plan covers a model with a cost per task on this benchmark. Pick another."}</div>}>
-            <EChart option={(size) => view() === "value" ? valueOption(size) : planOption(size)} api={setApi} label={asked().title} />
+            <EChart option={(size) => view() === "value" ? valueOption(size) : planOption(size)} api={setApi} label={title()} />
           </Show>
         </Show>
       </div>
@@ -337,14 +333,12 @@ function MixOverTime(props: { models: any[]; labelOf: (model: string) => string 
     };
   };
 
-  const title = () => `Which models ${provider() === "claude" ? "Claude Code" : "Codex"} used`;
-  const note = () => `${machines() ? `Average share of tokens per week across ${plural(machines(), "account")}.` : `Share of tokens in each ${window() === "weekly" ? "week" : "5-hour window"}.`}`
-    + (used().length ? ` Most used: ${props.labelOf(used()[0].model)}, ${Math.round(used()[0].share * 100)}%.` : "");
+  const title = () => `${provider() === "claude" ? "Claude Code" : "Codex"} model share per ${window() === "weekly" ? "week" : "5 hours"}`;
   const legend = () => categories().map((name) => ({ label: name === "Other" ? "Other" : props.labelOf(name), colour: colourFor(name) }));
   const source = "Measured by SubBench";
 
   return <section class="sb-section" aria-label="Model mix over time">
-    <Tools label="Model mix" end={<ShareMenu shared={() => ({ title: title(), note: note(), source, legend: legend(), option: optionMix })} />}>
+    <Tools label="Model mix" end={<ShareMenu shared={() => ({ title: title(), source, legend: legend(), option: optionMix })} />}>
       <Segmented label="Subscription" size="sm" value={provider()} onChange={(v) => setProvider(v)}
         options={[{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }]} />
       <Show when={!machines()}><Segmented label="Limit" size="sm" value={window()} onChange={(v) => setWindow(v)}
@@ -352,7 +346,7 @@ function MixOverTime(props: { models: any[]; labelOf: (model: string) => string 
       <Segmented label="How many windows" size="sm" value={span()} onChange={(v) => setSpan(v)}
         options={(["8", "12", "26"] as const).map((n) => ({ value: n, label: `Last ${n}` }))} />
     </Tools>
-    <Figure title={title()} note={note()} source={source} legend={<Legend items={legend().map((item) => ({ ...item, kind: "dot" as const }))} />}>
+    <Figure title={title()} source={source} legend={<Legend items={legend().map((item) => ({ ...item, kind: "dot" as const }))} />}>
       <div class="sb-figure-chart short">
         <Show when={mix().length} fallback={<div class="sb-chart-empty">No model mix data for this subscription yet.</div>}>
           <EChart option={optionMix} label={title()} />

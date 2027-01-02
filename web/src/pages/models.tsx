@@ -253,7 +253,7 @@ function Models() {
   const agreeWords = (r: number) => Math.abs(r) >= 0.85 ? "agree closely" : Math.abs(r) >= 0.6 ? "mostly agree" : Math.abs(r) >= 0.3 ? "agree loosely" : "barely agree";
 
   // Plans: every measured plan's tasks per week on the chosen benchmark, with each plan's best trade-offs as its curve.
-  const planSeries = createMemo<PlanSeries[]>(() => planSeriesOf(plans(), base(), { perDollar: perDollar(), metric: meta(),
+  const planSeries = createMemo<PlanSeries[]>(() => planSeriesOf(plans(), base(), { basis: perDollar() ? "dollar" : "week", metric: meta(),
     keep: (p: any) => !hidden().has(familyGroup(p.entity.family)) && (!needle() || `${p.entity.label} ${p.entity.id}`.toLowerCase().includes(needle())) }));
   // Plans in 3D: tasks per week, the plan's weekly price, the score. Each plan's curve sits at its price, and the
   // surface is the best score reachable at a given workload for at most a given weekly spend.
@@ -295,7 +295,7 @@ function Models() {
       if (d) return option3d({ size, rows: d.rows, lines: d.lines, surface: d.surface, labels: labels(), selected: selected(), view: "iso",
         axes: [{ title: "Tasks / week", log: true, unit: "integer", higherBetter: true }, { title: "Plan price / week", log: false, unit: "currency", higherBetter: false }, axisMeta("score")] });
     }
-    if (view() === "plans") return optionPlans({ plans: planSeries(), score: axisMeta("score"), labels: labels(), size, perDollar: perDollar(), zoom: true });
+    if (view() === "plans") return optionPlans({ plans: planSeries(), score: axisMeta("score"), labels: labels(), size, basis: perDollar() ? "dollar" : "week", zoom: true });
     const r = rows();
     if (flat()) {
       const [x, y, z] = axes();
@@ -492,14 +492,15 @@ function Models() {
       <b>{props.name}</b>{props.children}
     </span>;
 
-  const figureTitle = () => asked()?.title ?? (view() === "plans" ? (basis() === "price" ? `${meta()?.label ?? ""} by tasks per week and plan price` : `${meta()?.label ?? ""} by tasks per ${perDollar() ? "dollar" : "week"}`)
-    : `${title(yAxis())} against ${title(xAxis())}${is3d() ? (orbit() ? ` and ${title(zAxis())}` : `, coloured by ${title(zAxis())}`) : ""}`);
-  const figureNote = () => [`${meta()?.label ?? ""}.`, asked()?.read ?? `${items().length} models have all of these.`,
-    view() === "chart" && agreement() ? `They ${agreeWords(agreement()!.r)}: r = ${agreement()!.r.toFixed(2)} over ${agreement()!.n} models.` : ""].filter(Boolean).join(" ");
+  // The axes, and nothing else: it follows what the reader plots. A benchmark keeps its capitals; a measure does not.
+  const inline = (a: string) => axisKind(a) === "resource" || isPlanAxis(a) ? title(a).replace(/^./, (c: string) => c.toLowerCase()) : title(a);
+  const figureTitle = () => view() === "plans" ? `${meta()?.label ?? "Score"} vs tasks per ${perDollar() ? "dollar" : basis() === "price" ? "week and plan price" : "week"}`
+    : `${title(yAxis())} vs ${inline(xAxis())}${is3d() ? ` and ${inline(zAxis())}` : ""}`;
+  const figureNote = () => view() === "chart" && agreement() ? `They ${agreeWords(agreement()!.r)}: r = ${agreement()!.r.toFixed(2)} over ${agreement()!.n} models.` : undefined;
   const figureSource = () => `Scores and costs: ${sourceOf(meta())}${index()?.bundle?.generated_at ? `, ${shortDate(index()!.bundle.generated_at)}` : ""}`;
   // A 3D chart is taken from the page, at the angle the reader turned it to.
   const turned = () => (view() === "plans" ? basis() === "price" : !flat());
-  const shareable = (): Shared => ({ title: figureTitle(), note: figureNote().replace(" Drag to turn it.", ""), source: figureSource(), option: chartOption,
+  const shareable = (): Shared => ({ title: figureTitle(), note: figureNote(), source: figureSource(), option: chartOption,
     ...(turned() ? { picture: (size, scale) => chartApi()!.picture(size, scale) } : {}) });
 
   return <Site page="models" fill>

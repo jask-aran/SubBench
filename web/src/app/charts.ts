@@ -44,8 +44,8 @@ export function labelStyle(colour: string, opts: { fontSize?: number; fontWeight
 }
 
 /** Where a point's name goes: above it, to the right, or to the left when the plot ends before the name does. */
-export function labelPlace(text: string, at: number, width: number, gap: number) {
-  const fits = at * width + gap + text.length * 7.8 < width + GRID.right;
+export function labelPlace(text: string, at: number, width: number, gap: number, left = false) {
+  const fits = !(left && at * width > text.length * 7.8) && at * width + gap + text.length * 7.8 < width + GRID.right;
   return { ...(fits ? { position: [gap, -12], align: "left" } : { position: [-2, -14], align: "right" }), verticalAlign: "middle" };
 }
 

@@ -283,7 +283,7 @@ export function option3d(o: {
    A plan only covers its provider's models, so each curve holds only those. */
 export type PlanSeries = { name: string; colour: string; dash: boolean; points: Array<{ key: string; label: string; short: string; group: string; family: string; tasks: number; score: number; hover: string; best: boolean }> };
 
-export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boolean; size: Size; perDollar?: boolean; labelPlan?: string | null; zoom?: boolean }) {
+export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boolean; size: Size; basis?: "week" | "dollar" | "cost"; labelPlan?: string | null; zoom?: boolean }) {
   const p = palette();
   const series: any[] = [];
   const taskTicks = (value: number) => {
@@ -295,8 +295,9 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
   };
   const allPoints = o.plans.flatMap((plan) => plan.points);
   const plotWidth = o.size.width - GRID.left - GRID.right;
-  const xAxis = fittedAxis({ side: "x", name: o.perDollar ? "Tasks a week for each dollar of the plan's price" : "Tasks a week", values: allPoints.map((q) => Number(q.tasks)),
-      log: true, length: plotWidth, higherBetter: true, format: taskTicks });
+  const cost = o.basis === "cost";
+  const xAxis = fittedAxis({ side: "x", name: cost ? "Cost per task" : o.basis === "dollar" ? "Tasks per dollar" : "Tasks per week", values: allPoints.map((q) => Number(q.tasks)),
+      log: true, length: plotWidth, higherBetter: !cost, format: cost ? fmtFor({ title: "", log: true, unit: "currency", higherBetter: false }) : taskTicks });
   const along = (v: number) => Math.log(v / (xAxis.min ?? 1)) / Math.log((xAxis.max ?? 10) / (xAxis.min ?? 1));
   const shapes = familyShapes(allPoints, {
     groupOf: (q: any) => q.group,
@@ -314,7 +315,7 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
   if (o.labels) {
     const chosen = curveLabels(curves, {
       groupOf: (q: any) => q.group,
-      xOf: (q: any) => q.tasks,
+      xOf: (q: any) => cost ? -q.tasks : q.tasks,
       preferCurve: o.labelPlan ?? null,
     });
     for (const { curveIndex, point } of chosen.values()) {
@@ -324,7 +325,8 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
   }
   // Plans' names stand over their first points. Where two would touch, the one further right goes a line higher.
   const nameLift = new Map<string, number>();
-  const starts = curves.filter((c) => c.points.length).map((c) => ({ name: c.name, x: along(c.points[0].tasks) * plotWidth, half: c.name.length * 4.7 + 6 })).sort((a, b) => a.x - b.x);
+  const nameAt = (points: any[]) => cost ? points[points.length - 1] : points[0]; // the highest score of the curve
+  const starts = curves.filter((c) => c.points.length).map((c) => ({ name: c.name, x: along(nameAt(c.points).tasks) * plotWidth, half: c.name.length * 4.7 + 6 })).sort((a, b) => a.x - b.x);
   starts.forEach((start, i) => {
     const before = starts[i - 1];
     nameLift.set(start.name, before && start.x - start.half < before.x + before.half ? nameLift.get(before.name)! + 1 : 0);
@@ -349,7 +351,7 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
         symbol: shapeOf(q), symbolSize: 9,
         itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
         label: labelled?.has(q.key)
-          ? { show: true, formatter: modelLabel(q.short || q.label), ...labelPlace(modelLabel(q.short || q.label), along(q.tasks), plotWidth, 12), ...labelStyle(colour) }
+          ? { show: true, formatter: modelLabel(q.short || q.label), ...labelPlace(modelLabel(q.short || q.label), along(q.tasks), plotWidth, 12, cost), ...labelStyle(colour) }
           : { show: false } })),
       lineStyle: { color: colour, width: 3, type: plan.dash ? "dashed" : "solid" },
       itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
@@ -360,7 +362,7 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     // The curve falls to the right of its first point, so the space above that point is free for the plan's name.
     // A narrow chart has no room for it: the legend below names the plans there.
     if (best.length && o.size.width > 640) series.push({
-      type: "scatter", name: plan.name, z: 5, silent: true, symbolSize: 1, data: [[best[0].tasks, best[0].score]], itemStyle: { color: "transparent", opacity: 1 },
+      type: "scatter", name: plan.name, z: 5, silent: true, symbolSize: 1, data: [[nameAt(best).tasks, nameAt(best).score]], itemStyle: { color: "transparent", opacity: 1 },
       label: { show: true, formatter: plan.name, position: "top", ...labelStyle(colour, { fontSize: TEXT.series, fontWeight: 700, distance: 10 + 20 * (nameLift.get(plan.name) ?? 0) }) },
       emphasis: { focus: "series" }, blur: { label: { opacity: 0.25 } },
     });
