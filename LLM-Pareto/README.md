@@ -361,7 +361,7 @@ by Git.
 JSON is written and flushed before its SQLite transaction, making JSON the
 recovery source of truth. `verify` checks JSON hashes, SQLite integrity and exact
 run/snapshot parity. `rebuild` atomically reconstructs SQLite only after every JSON
-record validates.
+record validates. Git holds the JSON only, so run `rebuild` once in a new clone.
 
 ```bash
 uv run archive.py verify

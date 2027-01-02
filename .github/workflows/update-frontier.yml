@@ -44,6 +44,10 @@ jobs:
       - name: Check the Artificial Analysis pages still parse
         run: uv run --locked python artificial_analysis_v2.py --check --compact | tee check.json
 
+      # The JSON records are the archive. SQLite is built from them, because the file passed GitHub's 100 MB limit.
+      - name: Build the local archive
+        run: uv run --locked python archive.py rebuild
+
       - name: Collect Artificial Analysis
         run: uv run --locked python archive.py collect
 
@@ -60,8 +64,8 @@ jobs:
           rm -f LLM-Pareto/check.json
           git add LLM-Pareto/leaderboard.json LLM-Pareto/frontiercode-data.json LLM-Pareto/codebench-data.json \
                   LLM-Pareto/frontier-data.json web/public/data/frontier.json
-          # LLM-Pareto/data is ignored for local runs; the archive is tracked, so force it.
-          git add -f LLM-Pareto/data/archive.sqlite3 LLM-Pareto/data/json
+          # LLM-Pareto/data is ignored for local runs; its JSON records are tracked, so force them.
+          git add -f LLM-Pareto/data/json
           if git diff --cached --quiet; then
             echo "No changes"
             exit 0
