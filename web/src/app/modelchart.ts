@@ -64,11 +64,44 @@ export function option2d(o: {
     (a: Row, b: Row) => Number(!!a.mine || !!a.pinned) - Number(!!b.mine || !!b.pinned)
       || Number(!!a.best) - Number(!!b.best) || (ay.higherBetter ? a.v[1] - b.v[1] : b.v[1] - a.v[1]),
   ) : [];
-  const labelKeys = new Set(namedRows.map((r: Row) => r.key));
 
   const place = (v: number) => (ax.log ? Math.log10(Math.max(v, 1e-12)) : v);
   const [x0, x1] = [xAxis.min ?? 0, xAxis.max ?? 1].map(place);
   const plotWidth = o.size.width - GRID.left - GRID.right;
+  // Where each name goes beside the best line: the first place that covers no other name, no large dot and not the line.
+  const up = (v: number) => (ay.log ? Math.log10(Math.max(v, 1e-12)) : v);
+  const [y0, y1] = [yAxis.min ?? 0, yAxis.max ?? 1].map(up);
+  const plotHeight = o.size.height - top - GRID.bottom;
+  const px = (r: Row) => [(place(r.v[0]) - x0) / (x1 - x0) * plotWidth, (1 - (up(r.v[1]) - y0) / (y1 - y0)) * plotHeight];
+  const onLine = o.rows.filter((r) => r.best && !r.dim).sort((a, b) => a.v[0] - b.v[0]).map(px);
+  const spots = new Map<string, any>();
+  if (o.step) {
+    // The line as points about 6 px apart, which is enough to tell whether a name covers it.
+    const line = onLine.flatMap(([x, y], i) => {
+      const next = onLine[i + 1];
+      if (!next) return [[x, y]];
+      const n = Math.max(1, Math.ceil(Math.hypot(next[0] - x, next[1] - y) / 6));
+      return Array.from({ length: n }, (_, k) => [x + (next[0] - x) * k / n, y + (next[1] - y) * k / n]);
+    });
+    const taken: number[][] = [];
+    const clear = ([l, t, rr, b]: number[]) => l > 0 && rr < plotWidth + GRID.right
+      && !taken.some((q) => l < q[2] + 4 && rr > q[0] - 4 && t < q[3] && b > q[1]) && !line.some(([x, y]) => x > l - 2 && x < rr + 2 && y > t - 1 && y < b + 1);
+    for (const r of [...namedRows].sort((a, b) => Number(b.best) - Number(a.best) || b.v[1] - a.v[1])) {
+      const text = modelLabel(r.short), w = text.length * 7.8;
+      const own = r.best ? o.rows.filter((q) => q.best && !q.dim && modelLabel(q.short) === text).sort((a, b) => b.v[1] - a.v[1]) : [r];
+      const ways = (x: number, y: number) => {
+        const upLeft = { box: [x - 8 - w, y - 27, x - 8, y - 9], label: { position: [-2, -12], align: "right", verticalAlign: "middle" } };
+        const downRight = { box: [x + 2, y + 9, x + 2 + w, y + 27], label: { position: [8, 24], align: "left", verticalAlign: "middle" } };
+        const right = { box: [x + 11, y - 9, x + 11 + w, y + 9], label: { position: "right", distance: 6 } };
+        const left = { box: [x - 11 - w, y - 9, x - 11, y + 9], label: { position: "left", distance: 6 } };
+        const downLeft = { box: [x - w, y + 9, x, y + 27], label: { position: [5, 23], align: "right", verticalAlign: "middle" } };
+        return r.best ? [upLeft, downRight] : [right, downLeft, downRight, { ...upLeft, label: { position: [-2, -13], align: "right", verticalAlign: "middle" } }, left];
+      };
+      const found = own.flatMap((q) => ways(...(px(q) as [number, number])).map((way) => ({ q, way }))).find(({ way }) => clear(way.box));
+      if (found) { taken.push(found.way.box); spots.set(found.q.key, found.way.label); }
+    }
+  }
+  const labelKeys = new Set(o.step ? [...spots.keys()] : namedRows.map((r: Row) => r.key));
   // A model on the best line is bright and large. The rest are small and quiet: they are what the line is better than.
   const point = (r: Row) => {
     const named = labelKeys.has(r.key), lead = r.best && !r.dim;
@@ -81,12 +114,8 @@ export function option2d(o: {
         opacity: r.dim ? 0.12 : lead || named || o.colourAxis || !o.step ? 1 : 0.7,
         borderColor: p.card, borderWidth: lead ? 2 : 1,
       },
-      // One name per model, at its best point. On the best line it goes up and left, where no model can be; below the line
-      // it goes beside its point.
-      label: { show: named, formatter: text, ...labelStyle(labelColour(r)),
-        ...(!o.step ? labelPlace(text, at, plotWidth, 6)
-          : lead ? (at * plotWidth > text.length * 7.8 ? { position: [-2, -12], align: "right", verticalAlign: "middle" } : { position: [8, 24], align: "left", verticalAlign: "middle" })
-          : at * plotWidth + 10 + text.length * 7.8 < plotWidth + GRID.right ? { position: "right", distance: 6 } : { position: [10, -12], align: "right", verticalAlign: "middle" }) },
+      // One name per model; the hover card names every effort level.
+      label: { show: named, formatter: text, ...labelStyle(labelColour(r)), ...(o.step ? spots.get(r.key) : labelPlace(text, at, plotWidth, 6)) },
     };
   };
   // Names that would cover another are hidden; the hover card still names every point.

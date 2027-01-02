@@ -1,7 +1,7 @@
 name: Update frontier data
 
 # Daily refresh of the benchmark bundle the site serves (web/public/data/frontier.json):
-# Artificial Analysis (models and coding agents), DeepSWE and FrontierCode. It commits the
+# Artificial Analysis (models and coding agents), DeepSWE, FrontierCode and CodeBench. It commits the
 # refreshed data and, when anything changed, deploys the Worker and site with `wrangler deploy`.
 # The deploy needs the repository secret CLOUDFLARE_API_TOKEN; without it the job skips the
 # deploy and does not fail.
@@ -47,7 +47,7 @@ jobs:
       - name: Collect Artificial Analysis
         run: uv run --locked python archive.py collect
 
-      - name: Refresh DeepSWE and FrontierCode
+      - name: Refresh DeepSWE, FrontierCode and CodeBench
         run: bash update.sh
 
       - name: Build the site bundle
@@ -58,7 +58,7 @@ jobs:
         working-directory: .
         run: |
           rm -f LLM-Pareto/check.json
-          git add LLM-Pareto/leaderboard.json LLM-Pareto/frontiercode-data.json \
+          git add LLM-Pareto/leaderboard.json LLM-Pareto/frontiercode-data.json LLM-Pareto/codebench-data.json \
                   LLM-Pareto/frontier-data.json web/public/data/frontier.json
           # LLM-Pareto/data is ignored for local runs; the archive is tracked, so force it.
           git add -f LLM-Pareto/data/archive.sqlite3 LLM-Pareto/data/json

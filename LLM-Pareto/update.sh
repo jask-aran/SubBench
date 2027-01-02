@@ -45,3 +45,13 @@ print(f'Generated at: {data.get(\"generated_at\", \"unknown\")}')
 # Collect FrontierCode leaderboard
 uv run python frontier_code.py --compact > "$FRONTIERCODE_OUT"
 echo "Wrote FrontierCode leaderboard to $FRONTIERCODE_OUT"
+
+# Collect CodeBench. If xAI changes or blocks the page, the last good file stays and the other sources still refresh.
+CODEBENCH_OUT="codebench-data.json"
+if uv run python codebench.py > "$CODEBENCH_OUT.new"; then
+  mv "$CODEBENCH_OUT.new" "$CODEBENCH_OUT"
+  echo "Wrote CodeBench leaderboard to $CODEBENCH_OUT"
+else
+  rm -f "$CODEBENCH_OUT.new"
+  echo "::warning::CodeBench was not refreshed; the last good data stays"
+fi

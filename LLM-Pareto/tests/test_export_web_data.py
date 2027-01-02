@@ -47,6 +47,20 @@ class SlugResolverTest(unittest.TestCase):
         self.assertEqual(self.resolver.resolve("New Model 1.0"), "new-model-1-0")
         self.assertEqual(self.resolver.resolve("new_model.1.0"), "new-model-1-0")
 
+    def test_codebench_names_join_by_their_effort(self) -> None:
+        entities = {"model": {
+            "gemini-4-neon": {"id": "gemini-4-neon", "label": "Gemini 4 Neon (xhigh)"},
+            "gemini-4-neon-high": {"id": "gemini-4-neon-high", "label": "Gemini 4 Neon (high)"},
+            "gemini-helium": {"id": "gemini-helium", "label": "Gemini Helium (xhigh)"},
+            "claude-opus-5-6": {"id": "claude-opus-5-6", "label": "Claude Opus 5.6 (max)"},
+        }}
+        join = lambda *row: self.export.codebench_entity(self.export.SlugResolver(entities), *row)[0]
+        self.assertEqual(join("Gemini Neon", "xhigh"), "gemini-4-neon")
+        self.assertEqual(join("Gemini Neon", "high"), "gemini-4-neon-high")
+        self.assertEqual(join("Gemini Helium", "xhigh"), "gemini-helium")
+        self.assertEqual(join("Opus 5.6", "max"), "claude-opus-5-6")
+        self.assertEqual(join("Opus 5.6", "low"), "claude-opus-5-6-low")
+
 
 if __name__ == "__main__":
     unittest.main()

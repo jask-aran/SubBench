@@ -21,7 +21,7 @@ page were retired with that move; the original repository keeps them.
 | Dataset | Script | Auto-update |
 |---------|--------|-------------|
 | `data/` | `uv run archive.py collect` | `update-frontier.yml` (daily) |
-| `leaderboard.json`, `frontiercode-data.json` | `./update.sh` | `update-frontier.yml` (daily) |
+| `leaderboard.json`, `frontiercode-data.json`, `codebench-data.json` | `./update.sh` | `update-frontier.yml` (daily) |
 | `frontier-data.json` and `../web/public/data/frontier.json` | `uv run export-web-data.py` | `update-frontier.yml` (daily) |
 
 The workflow lives at the SubBench root (`.github/workflows/update-frontier.yml`).

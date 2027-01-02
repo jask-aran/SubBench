@@ -17,6 +17,7 @@ DATA_DIR = Path("data")
 DATABASE_NAME = "archive.sqlite3"
 DEEPSWE_PATH = Path("leaderboard.json")
 FRONTIERCODE_PATH = Path("frontiercode-data.json")
+CODEBENCH_PATH = Path("codebench-data.json")
 OUTPUT_PATH = Path("frontier-data.json")
 # The combined SubBench site serves the same bundle from its static assets. Resolved from
 # this file rather than the working directory, so the copy lands in one place however the
@@ -284,9 +285,30 @@ class SlugResolver:
                         labels[key].add(identifier)
         self.labels = {key: next(iter(values)) for key, values in labels.items() if len(values) == 1}
 
+    def knows(self, name: str) -> bool:
+        key = normalise_slug(name)
+        return key in self.ids or key in self.labels
+
     def resolve(self, name: str) -> str:
         key = normalise_slug(name)
         return self.ids.get(key) or self.labels.get(key) or key
+
+
+def codebench_entity(resolver: SlugResolver, model: str, effort: str | None) -> tuple[str, str]:
+    """The entity id and label for a CodeBench row, which leaves out "Claude" and the Gemini generation."""
+    if re.match(r"(Fable|Opus|Sonnet|Haiku)\b", model):
+        model = f"Claude {model}"
+    elif model.startswith("Gemini ") and not resolver.knows(model):
+        longer = model.replace("Gemini ", "Gemini 4 ", 1)
+        model = longer if resolver.knows(longer) else model
+    if effort is None:
+        return resolver.resolve(model), model
+    effort = "non-reasoning" if effort == "none" else effort
+    label = f"{model} ({effort})"
+    # A model's highest level has the plain id, whatever that level is, so the label is matched first.
+    if resolver.knows(label):
+        return resolver.resolve(label), label
+    return deep_effort_slug(normalise_slug(model), effort), label
 
 
 def observation(
@@ -396,6 +418,16 @@ def main() -> None:
             "format": "percent",
             "composite": False,
             "description": "Cognition FrontierCode pass rate (correct@1).",
+        },
+        {
+            "id": "codebench-score",
+            "label": "CodeBench",
+            "short_label": "CodeBench",
+            "group": "CodeBench",
+            "entity_type": "model",
+            "format": "percent",
+            "composite": False,
+            "description": "xAI's CodeBench: ambiguous, multi-file tasks from Grok Build sessions.",
         },
     ]
     for _, (metric_id, label, fmt, description) in BENCHMARKS.items():
@@ -604,6 +636,34 @@ def main() -> None:
                     )
                     metric_counts[metric_id] += 1
 
+    codebench = json.loads(CODEBENCH_PATH.read_text(encoding="utf-8")) if CODEBENCH_PATH.exists() else None
+    if codebench:
+        resolver = SlugResolver(entities)  # again, to join the models that DeepSWE and FrontierCode added
+        for row in codebench["results"]:
+            slug, label = codebench_entity(resolver, row["model"], row["reasoning_effort"])
+            if slug not in entities["model"]:
+                entities["model"][slug] = {
+                    "id": slug,
+                    "label": label,
+                    "slug": slug,
+                    "family": infer_family(slug),
+                    "provider": None,
+                    "release_date": None,
+                    "reasoning": None,
+                    "open_weights": None,
+                    "sources": [],
+                }
+            if "CodeBench" not in entities["model"][slug]["sources"]:
+                entities["model"][slug]["sources"].append("CodeBench")
+            observations.append(
+                observation(
+                    "model", slug, "codebench-score", round(row["score_percent"] / 100, 4),
+                    {"cost": row["cost_per_task_usd"], "output_tokens": row["output_tokens_per_task"], "steps": row["steps_per_task"]},
+                    "CodeBench", "matched", row["reasoning_effort"],
+                )
+            )
+            metric_counts["codebench-score"] += 1
+
     agent_metrics = [
         (
             "agent-index",
@@ -762,6 +822,11 @@ def main() -> None:
                     }
                 }
                 if FRONTIERCODE_PATH.exists()
+                else {}
+            ),
+            **(
+                {"codebench": {"label": f"CodeBench {codebench['version']}", "updated_at": codebench["collected_at"]}}
+                if codebench
                 else {}
             ),
         },

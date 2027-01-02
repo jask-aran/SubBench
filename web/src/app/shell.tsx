@@ -57,6 +57,8 @@ export function Site(props: { page: PageKey; actions?: JSX.Element; fill?: boole
         <NavRow onClick={go("https://github.com/jask-aran/SubBench")}>SubBench collector</NavRow>
         <NavRow onClick={go("https://artificialanalysis.ai")}>Artificial Analysis</NavRow>
         <NavRow onClick={go("https://deepswe.datacurve.ai")}>DeepSWE</NavRow>
+        <NavRow onClick={go("https://cognition.com/frontiercode")}>FrontierCode</NavRow>
+        <NavRow onClick={go("https://grok.com/evals")}>CodeBench</NavRow>
       </NavGroup>
     </NavPane>
     <div class="sb-scrim" onClick={() => setDrawer("shut")} />
@@ -85,7 +87,7 @@ function Foot() {
           + `Updated ${ago(h()?.last_report_at)} · ${Number(h()?.entitlement_rows ?? 0).toLocaleString()} readings`}
       </Show>
     </span>
-    <span>Benchmarks: Artificial Analysis, DeepSWE, FrontierCode</span>
+    <span>Benchmarks: Artificial Analysis, DeepSWE, FrontierCode, CodeBench</span>
   </footer>;
 }
 
