@@ -1,5 +1,5 @@
-@import "@fontsource-variable/geist";
-:root { --font-sans: "Geist Variable", sans-serif; }
+@import "@fontsource-variable/archivo/wdth.css";
+:root { --font-sans: "Archivo Variable", system-ui, sans-serif; }
 /* Charcoal / glass. Deep cool-neutral ground, translucent raised surfaces, a
    near-white primary, and a near-neutral focus ring. Selection is a gray
    wash; there is no blue accent token. Kept as token values so every surface

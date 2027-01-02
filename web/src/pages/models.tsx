@@ -2,18 +2,18 @@ import { createEffect, createMemo, createResource, createSignal, For, Show, type
 import { Site, mount } from "../app/shell";
 import { Skeleton } from "../app/bits";
 import { Picker, ToggleMenu, type PickGroup } from "../app/picker";
-import { ArrowLeftRightIcon, XIcon, SlidersHorizontalIcon, LinkIcon, CheckIcon, GripVerticalIcon } from "lucide-solid";
-import { hoverHTML } from "../app/charts";
+import { ArrowLeftRightIcon, XIcon, GripVerticalIcon } from "lucide-solid";
+import { Figure, ShareMenu, Tools, type Shared } from "../app/figure";
+import { hoverHTML, RESOURCE_FORMAT } from "../app/charts";
 import { EChart, type ChartApi } from "../app/echart";
 import { option2d, option3d, optionPlans, VIEWS3D, type Row, type PlanSeries } from "../app/modelchart";
-import { RESOURCE_FORMAT } from "../app/points";
 import { loadFrontier, loadReports, personal } from "../app/data";
 import { measuredPlans, covers as coversPlan, planSeries as planSeriesOf, pointKey, pointLabel, weekPrice, type Plan } from "../app/plans";
 import { Segmented, Input, Swatch } from "../conduit/ui/controls";
 // @ts-ignore
-import { price, duration, integer, score as fmtScore } from "../lib/format.js";
+import { price, duration, integer, score as fmtScore, shortDate } from "../lib/format.js";
 // @ts-ignore
-import { points as metricPoints, availableResources, familyColor, familyGroup, RESOURCES, tasksPerEntitlement, baseKey, AXIS_RESOURCES, axisKind, higherIsBetter, axisIsLog, axisValue, scoreLookup, paretoN, attainmentGridBy, bestWithinBy } from "../lib/frontier.js";
+import { points as metricPoints, availableResources, familyColor, familyGroup, RESOURCES, tasksPerEntitlement, baseKey, AXIS_RESOURCES, axisKind, higherIsBetter, axisIsLog, axisValue, scoreLookup, paretoN, attainmentGridBy, bestWithinBy, sourceOf } from "../lib/frontier.js";
 
 // The fewest models that make a chart worth drawing. A measure that shares fewer with the plotted ones is greyed.
 const FEW = 5;
@@ -295,7 +295,7 @@ function Models() {
       if (d) return option3d({ size, rows: d.rows, lines: d.lines, surface: d.surface, labels: labels(), selected: selected(), view: "iso",
         axes: [{ title: "Tasks / week", log: true, unit: "integer", higherBetter: true }, { title: "Plan price / week", log: false, unit: "currency", higherBetter: false }, axisMeta("score")] });
     }
-    if (view() === "plans") return optionPlans({ plans: planSeries(), score: axisMeta("score"), labels: labels(), size, perDollar: perDollar() });
+    if (view() === "plans") return optionPlans({ plans: planSeries(), score: axisMeta("score"), labels: labels(), size, perDollar: perDollar(), zoom: true });
     const r = rows();
     if (flat()) {
       const [x, y, z] = axes();
@@ -373,11 +373,6 @@ function Models() {
     if (q.z) { setOrbit(!!q.orbit); setSurface(!!q.surface); }
     setSelected(null);
   };
-  const [copied, setCopied] = createSignal(false);
-  const copyLink = async () => {
-    try { await navigator.clipboard.writeText(location.href); setCopied(true); setTimeout(() => setCopied(false), 1600); } catch { /* no clipboard: the address bar has it */ }
-  };
-
   // ---- your limits: what you will pay, wait and accept, on any chart
   const LIMITS = createMemo(() => [
     ...(own().includes("cost") ? [{ key: "res:cost", label: priceBasis() === "plan" ? "Your plan cost / task" : "Cost per task", floor: false }] : []),
@@ -497,13 +492,20 @@ function Models() {
       <b>{props.name}</b>{props.children}
     </span>;
 
-  return <Site page="models" title="Models" wide fill>
+  const figureTitle = () => asked()?.title ?? (view() === "plans" ? (basis() === "price" ? `${meta()?.label ?? ""} by tasks per week and plan price` : `${meta()?.label ?? ""} by tasks per ${perDollar() ? "dollar" : "week"}`)
+    : `${title(yAxis())} against ${title(xAxis())}${is3d() ? (orbit() ? ` and ${title(zAxis())}` : `, coloured by ${title(zAxis())}`) : ""}`);
+  const figureNote = () => [`${meta()?.label ?? ""}.`, asked()?.read ?? `${items().length} models have all of these.`,
+    view() === "chart" && agreement() ? `They ${agreeWords(agreement()!.r)}: r = ${agreement()!.r.toFixed(2)} over ${agreement()!.n} models.` : ""].filter(Boolean).join(" ");
+  const figureSource = () => `Scores and costs: ${sourceOf(meta())}${index()?.bundle?.generated_at ? `, ${shortDate(index()!.bundle.generated_at)}` : ""}`;
+  // A 3D chart is taken from the page, at the angle the reader turned it to.
+  const turned = () => (view() === "plans" ? basis() === "price" : !flat());
+  const shareable = (): Shared => ({ title: figureTitle(), note: figureNote().replace(" Drag to turn it.", ""), source: figureSource(), option: chartOption,
+    ...(turned() ? { picture: (size, scale) => chartApi()!.picture(size, scale) } : {}) });
+
+  return <Site page="models" fill>
     <nav class="sb-questions" aria-label="Questions">
       <For each={questions()}>{(q) =>
-        <button type="button" class="sb-question" aria-pressed={asked()?.id === q.id} title={q.read} onClick={() => ask(q)}>{q.title}</button>}</For>
-      <span class="grow" />
-      <button type="button" class="sb-chip" title="Copy a link to this view" onClick={copyLink}>
-        <Show when={copied()} fallback={<LinkIcon />}><CheckIcon /></Show>{copied() ? "Link copied" : "Copy link"}</button>
+        <button type="button" class="sb-chip" aria-pressed={asked()?.id === q.id} title={q.read} onClick={() => ask(q)}>{q.title}</button>}</For>
     </nav>
 
     <div class="sb-workbench">
@@ -516,7 +518,7 @@ function Models() {
               ...(plans().length && view() === "chart" ? [{ label: "Only models on my plans", on: onPlans(), toggle: () => setOnPlans(!onPlans()) }] : []),
               ...families().map((f) => ({ label: f.name, on: !hidden().has(f.name), toggle: () => toggle(f.name), meta: String(f.count), swatch: f.colour })),
             ]}
-            actions={<div style={{ display: "flex", gap: "var(--space-xs)", padding: "var(--space-xs)" }}>
+            actions={<div class="sb-chips">
               <button type="button" class="sb-chip" onClick={() => setHidden(new Set<string>())}>All</button>
               <button type="button" class="sb-chip" onClick={() => setHidden(new Set<string>(families().map((f) => f.name)))}>None</button>
             </div>} />
@@ -530,8 +532,17 @@ function Models() {
           </section>}</For>
       </aside>
 
-      <section class="sb-canvas-main" aria-label="Chart">
-        <div class="sb-shelves">
+      <section class="sb-workbench-main" aria-label="Chart">
+        <Tools label="Chart" end={<>
+          <div class="sb-find"><Input size="sm" type="search" placeholder="Find a model" aria-label="Find a model" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} /></div>
+          <ToggleMenu label="Display" rows={[
+            { label: "Names", on: labels(), toggle: () => setLabels(!labels()) },
+            { label: "Log scale", on: log(), toggle: () => setLog(!log()) },
+            ...(mode() === "model" && !is3d() ? [{ label: "Reasoning tiers joined", on: tiers(), toggle: () => setTiers(!tiers()) }] : []),
+            { label: "Best trade-offs only", on: bestOnly(), toggle: () => setBestOnly(!bestOnly()) },
+            ...(surfaceAxes() && orbit() ? [{ label: "Best-within-budget surface", on: surface(), toggle: () => setSurface(!surface()) }] : []),
+          ]} />
+          <ShareMenu shared={shareable} /></>}>
           <Show when={view() === "chart"} fallback={<div class="sb-sentence">
             <span>{meta()?.label} against tasks per</span>
             <Segmented label="Basis" size="sm" value={basis()} onChange={(v) => setBasis(v as any)}
@@ -554,37 +565,15 @@ function Models() {
             <Segmented label="Cost basis" size="sm" value={priceBasis()} onChange={(v) => { setPriceBasis(v); setLimitAt({}); }}
               options={[{ value: "api", label: "API cost" }, { value: "plan", label: "Your plans" }]} />
           </Show>
-          <span class="grow" />
-          <div class="sb-find"><Input type="search" placeholder="Find a model" aria-label="Find a model" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} /></div>
-          <ToggleMenu label="Display" icon={<SlidersHorizontalIcon />} rows={[
-            { label: "Names", on: labels(), toggle: () => setLabels(!labels()) },
-            { label: "Log scale", on: log(), toggle: () => setLog(!log()) },
-            ...(mode() === "model" && !is3d() ? [{ label: "Reasoning tiers joined", on: tiers(), toggle: () => setTiers(!tiers()) }] : []),
-            { label: "Best trade-offs only", on: bestOnly(), toggle: () => setBestOnly(!bestOnly()) },
-            ...(surfaceAxes() && orbit() ? [{ label: "Best-within-budget surface", on: surface(), toggle: () => setSurface(!surface()) }] : []),
-          ]} />
-        </div>
+        </Tools>
 
-        <div class="sb-canvas-head">
-          <div class="sb-canvas-title">
-            <h2>{asked()?.title ?? (view() === "plans" ? (basis() === "price" ? `${meta()?.label ?? ""} by tasks per week and plan price` : `${meta()?.label ?? ""} by tasks per ${perDollar() ? "dollar" : "week"}`)
-              : `${title(yAxis())} against ${title(xAxis())}${is3d() ? (orbit() ? ` and ${title(zAxis())}` : `, coloured by ${title(zAxis())}`) : ""}`)}</h2>
-            <p>{asked() ? `${meta()?.label ?? ""}. ${asked()!.read}` : `${meta()?.label ?? ""}. ${items().length} models have all of these.`}
-              <Show when={view() === "chart" && agreement()}>{(a) => <> <b>They {agreeWords(a().r)}: r = {a().r.toFixed(2)} over {a().n} models.</b></>}</Show>
-              <Show when={index()?.bundle?.generated_at}>{(at) => <> <span class="muted">Benchmark snapshot {String(at()).slice(0, 10)}.</span></>}</Show></p>
-          </div>
-          <div class="sb-chart-legend">
-            <Show when={view() === "chart"}>
-              <span><i data-best="" />best trade-off</span>
-              <Show when={me()?.mine.size}><span><i data-ring="" />in your usage</span></Show>
-              <span>{is3d() && orbit() ? "drag to turn · scroll to zoom" : "scroll to zoom · drag to pan"}</span>
-            </Show>
-          </div>
-        </div>
-
-        <div class="sb-canvas-chart">
+        <Figure title={figureTitle()} note={figureNote()} source={figureSource()} legend={<Show when={view() === "chart"}><div class="sb-legend">
+          <span><i data-best="" />Best trade-off</span>
+          <Show when={me()?.mine.size}><span><i data-ring="" />In your usage</span></Show>
+          <span>{is3d() && orbit() ? "Drag to turn, scroll to zoom" : "Scroll to zoom, drag to pan"}</span></div></Show>}>
+        <div class="sb-figure-chart fill">
           <Show when={index()} fallback={<Skeleton />}>
-            <Show when={view() === "plans" ? planSeries().length > 0 : items().length >= 2} fallback={<div class="sb-chart-empty" style={{ height: "100%" }}>
+            <Show when={view() === "plans" ? planSeries().length > 0 : items().length >= 2} fallback={<div class="sb-chart-empty">
               {view() === "plans" ? "No plan covers a model on this benchmark" : "Fewer than two models have all of these measures. Pick a measure with a higher count."}</div>}>
               <EChart option={chartOption} onClick={onClick} label="Models chart" api={setChartApi} />
             </Show>
@@ -603,6 +592,7 @@ function Models() {
             </div>
           </Show>
         </div>
+        </Figure>
 
         <Show when={view() === "chart"}>
           <div class="sb-your-limits" aria-label="Your limits">

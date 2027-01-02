@@ -86,7 +86,7 @@
 .ui-dash-group-head:has(> .ui-group-switches) > .ui-dash-group-actions { position: relative; min-width: 0; flex: 1 1 0; justify-content: flex-end; }
 .ui-dash-group-actions > * { flex: none; white-space: nowrap; }
 
-/* GroupHeading: the strong section name. Geist at the strong weight in sentence case, a step under the row, its
+/* GroupHeading: the strong section name. the strong weight in sentence case, a step under the row, its
    count in data. (The quiet label is .ui-title; a phone's labels take this voice through --label-*.) */
 .ui-group-heading { min-width: 0; margin: 0; overflow: hidden; color: color-mix(in oklch, var(--foreground), transparent 52%);
   font: var(--weight-strong) var(--text-caption)/var(--leading-row) var(--font-sans); text-overflow: ellipsis; white-space: nowrap; }

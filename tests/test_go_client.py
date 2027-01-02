@@ -547,11 +547,28 @@ def test_doctor_on_a_new_machine(client, tmp_path, servers):
     assert code == 1 and "HTTP 401" in text
 
 
+def test_status_says_what_plans_are_worth_and_that_collection_runs(client, tmp_path):
+    env = _env(tmp_path)
+    assert "Nothing measured yet" in _out([client, "status"], env)
+    database = tmp_path / "status.sqlite3"
+    now = datetime.now(timezone.utc)
+    _out([client, "--database", database, "status"], env)  # makes the tables
+    row = {"product": "Claude Max 5X", "window": "weekly", "estimate_usd": 2856.4, "lower_usd": 2700.0, "upper_usd": 3000.0}
+    report = {"products": [row], "products_likely": [{**row, "window": "five_hour", "lower_usd": 31.5, "upper_usd": 40}],
+              "products_open": [{**row, "estimate_usd": 2397, "covered_quota_percent": 17.2}]}
+    with sqlite3.connect(database) as db:
+        db.execute("INSERT OR REPLACE INTO reports (kind, generated_at, payload) VALUES ('value', ?, ?)",
+                   ((now - timedelta(minutes=5)).isoformat(), json.dumps(report)))
+    text = _out([client, "--database", database, "status"], env)
+    assert re.search(r"Claude Max 5X +\$2,856 +\$31\.50–\$40\.00 +\$2,397 \(17% measured\)", text)
+    assert "computed 5 min ago" in text and "sharing    off" in text
+
+
 def test_reports_are_handed_to_the_python_client(client, tmp_path):
     tools = tmp_path / "bin"
     tools.mkdir()
     env = _env(tmp_path, PATH=f"{tools}:/usr/bin:/bin")
-    missing = subprocess.run([client, "status"], env=env, capture_output=True, text=True)
+    missing = subprocess.run([client, "values"], env=env, capture_output=True, text=True)
     assert missing.returncode == 1 and "subbench-reports" in missing.stderr
     (tools / "subbench-reports").write_text('#!/bin/sh\necho "$@"\n')
     (tools / "subbench-reports").chmod(0o755)

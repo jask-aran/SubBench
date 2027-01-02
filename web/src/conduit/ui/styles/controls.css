@@ -61,6 +61,7 @@
 /* Input: an input or a select's trigger, a box (above) a control tall; the bare
    select is just its value and a chevron. Field, below the Card, names one. */
 .ui-input { display: flex; width: 100%; height: var(--control); align-items: center; gap: var(--space-md); padding: 0 var(--space-lg); color: var(--foreground); font-size: var(--text-row); text-align: left; outline: none; transition: border-color var(--duration-quick) var(--ease-change); }
+.ui-input[data-size="sm"] { height: var(--control-sm); padding: 0 var(--space-md); }
 .ui-input::placeholder { color: var(--muted-foreground); }
 .ui-input:is(:focus, [aria-expanded="true"]) { border-color: color-mix(in oklch, var(--foreground), transparent var(--tone-line)); }
 @media (hover: hover) { .ui-input:is(:hover, :focus, [aria-expanded="true"]) { border-color: color-mix(in oklch, var(--foreground), transparent var(--tone-line)); } }
@@ -117,9 +118,8 @@
 /* The cursor on an unchosen segment is the wash (DESIGN Interaction); held: the window is away and it waits there. */
 .ui-seg button:not([aria-checked="true"]):is(:focus-visible, [data-held]) { background: var(--tint); }
 @media (hover: hover) { .ui-seg button:not([aria-checked="true"]):is(:hover, :focus-visible, [data-held]) { background: var(--tint); } }
-/* A small segmented choice, for a bar's end (chat search's sort). */
-/* Only its size changes: the same hairline, thumb and type as the Segmented it scales. */
-.ui-seg[data-size="sm"] button { min-height: calc(var(--control-xs) - 2 * var(--seg-pad)); padding: var(--space-2xs) var(--space-sm); font-size: var(--text-caption); }
+/* A segmented choice in a toolbar: as tall as the other small controls beside it. */
+.ui-seg[data-size="sm"] button { min-height: calc(var(--control-sm) - 2 * var(--seg-pad) - 2 * var(--hairline)); white-space: nowrap; }
 
 /* Slider: the label is a section title, the value an item (one that opens,
    when it opens the levels); track, thumb and ticks follow density. */

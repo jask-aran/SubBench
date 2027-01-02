@@ -8,7 +8,38 @@ import { createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-
 
 let enginePromise: Promise<any> | undefined;
 export function engine() {
-  return (enginePromise ??= Promise.all([import("echarts"), import("echarts-gl")]).then(([echarts]) => echarts));
+  // The font too: a canvas that is drawn before its font has loaded keeps the fallback font.
+  return (enginePromise ??= Promise.all([import("echarts"), import("echarts-gl"),
+    ...[400, 600, 700].map((weight) => document.fonts.load(`${weight} 14px "Archivo Variable"`, "Aa0 ←↑→↓·×≤≥").catch(() => {}))]).then(([echarts]) => echarts));
+}
+
+/** A chart drawn off the page at a fixed size, so a shared image does not depend on the reader's window. */
+export async function renderChart(option: (size: Size) => any, size: Size, scale: number): Promise<HTMLCanvasElement> {
+  const echarts = await engine();
+  const host = document.createElement("div");
+  host.style.cssText = `position:fixed;left:-10000px;top:0;width:${size.width}px;height:${size.height}px`;
+  document.body.append(host);
+  const chart = echarts.init(host, null, { renderer: "canvas", devicePixelRatio: scale });
+  try {
+    chart.setOption({ ...option(size), animation: false });
+    return await copyOf(chart, size, scale);
+  } finally {
+    chart.dispose();
+    host.remove();
+  }
+}
+
+async function copyOf(chart: any, size: Size, scale: number): Promise<HTMLCanvasElement> {
+  await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+  const image = new Image();
+  // At most the chart's own ratio: above it, ECharts redraws the 2D parts only and leaves a WebGL scene out.
+  image.src = chart.getDataURL({ type: "png", pixelRatio: Math.min(scale, chart.getDevicePixelRatio()) });
+  await image.decode();
+  const canvas = Object.assign(document.createElement("canvas"), { width: size.width * scale, height: size.height * scale });
+  // Fitted, not stretched: a 3D chart comes from the page at the page's shape.
+  const fit = Math.min(canvas.width / image.width, canvas.height / image.height);
+  canvas.getContext("2d")!.drawImage(image, (canvas.width - image.width * fit) / 2, (canvas.height - image.height * fit) / 2, image.width * fit, image.height * fit);
+  return canvas;
 }
 
 export type Size = { width: number; height: number };
@@ -18,6 +49,8 @@ export type ChartApi = {
   snap: (view: { alpha: number; beta: number; distance?: number }) => void;
   /** Bring one named series forward and fade the rest; null restores them all. */
   focus: (series: string | null) => void;
+  /** The chart as it stands on the page, for a 3D view the reader has turned. */
+  picture: (size: Size, scale: number) => Promise<HTMLCanvasElement>;
 };
 
 export function EChart(props: {
@@ -54,6 +87,7 @@ export function EChart(props: {
         chart?.dispatchAction({ type: "downplay" });
         if (series) chart?.dispatchAction({ type: "highlight", seriesName: series });
       },
+      picture: (size, scale) => copyOf(chart, size, scale),
     });
     onCleanup(() => observer.disconnect());
   });

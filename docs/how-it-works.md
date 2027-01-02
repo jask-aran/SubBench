@@ -610,7 +610,7 @@ look dominated in a two-axis chart, because it wins on the axis that the chart h
 The chrome uses Conduit's tokens only. The chart series use one validated categorical
 palette, because Conduit's category palette fails the colour-vision checks as scatter
 series. The Models chart is ECharts, with echarts-gl for 3D, so 2D and 3D are one engine on one canvas and switching
-redraws in place. The value-over-time chart uses Plotly's basic bundle. Both load on demand.
+redraws in place. ECharts loads on demand.
 
 ### Local preview
 
@@ -681,11 +681,12 @@ runs its commands too.
 
 ## Commands
 
-`watch`, `share`, `service`, `config`, `privacy`, `doctor`, `version`, `sync push` and `sync status`
+`status`, `watch`, `share`, `service`, `config`, `privacy`, `doctor`, `version`, `sync push` and `sync status`
 are in the collector. The others need `subbench-reports`.
 
 ```bash
-subbench status                          # what each product is worth, and is collection healthy
+subbench status                          # what each plan is worth here, and is the collector running
+subbench status --refresh                # compute the figures again first
 subbench frontier                        # what one weekly limit buys on the benchmark frontier
 subbench frontier --metric list          # the benchmark lenses in the bundle
 subbench values                          # every window measurement

@@ -18,7 +18,8 @@ It runs in the background and uses about 8 MB of memory. Install it on each mach
 use: machines on one account count together.
 
 ```bash
-subbench doctor       # is it working
+subbench status       # what your plans are worth, and is it running
+subbench doctor       # what is wrong, when it is not
 subbench share        # exactly what is shared
 subbench share off    # stop, and delete it from the site
 ```
@@ -31,4 +32,4 @@ with a hash of your account id. It never sends prompts, code, names or emails.
 
 ## More
 
-[How it works](docs/how-it-works.md) · [Contributing](CONTRIBUTING.md) · [Licence](LICENSE)
+[How it works](docs/how-it-works.md) · [Design](docs/design.md) · [Contributing](CONTRIBUTING.md) · [Licence](LICENSE)

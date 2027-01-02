@@ -1,26 +1,22 @@
 import { createEffect, createMemo, createResource, createSignal, For, onCleanup, onMount, Show } from "solid-js";
 import { Site, mount } from "../app/shell";
 import { Section, Inset, Legend, Skeleton } from "../app/bits";
-import { Plot, basic } from "../app/plot";
+import { Figure, ShareMenu, Tools, type Shared } from "../app/figure";
 import { EChart, type ChartApi, type Size } from "../app/echart";
 import { optionPlans } from "../app/modelchart";
 import { Picker, type PickGroup } from "../app/picker";
-import { valueLines, hoverHTML } from "../app/charts";
+import { axisLook, fittedAxis, hoverHTML, optionValue, palette, tooltip, GRID, type ValueLine } from "../app/charts";
 import { loadFrontier, loadReports, personal, productColors, poll, PROVIDER_NAME, type Reports } from "../app/data";
 import { measuredPlans, planSeries } from "../app/plans";
 import { Segmented, Swatch } from "../conduit/ui/controls";
-import { DashMore } from "../conduit/ui/dashboard";
-import { ExternalLinkIcon } from "lucide-solid";
-import { alpha, fontOf, token } from "../app/tokens";
-import { vibrantColor } from "../app/annotations";
-// @ts-ignore
-import { familyVibrancy } from "../lib/labels.js";
+import { SquareCheckIcon, SquareIcon } from "lucide-solid";
+import { token } from "../app/tokens";
 // @ts-ignore
 import { money, range, plural, shortDate, dayMonth, integer, escapeHTML } from "../lib/format.js";
 // @ts-ignore
-import { summaryCards, visibleEstimates, trendPoints, modelTotals, mixByWindow, windowLabel } from "../lib/value.js";
+import { summaryCards, visibleEstimates, trendPoints, mixByWindow, windowLabel } from "../lib/value.js";
 // @ts-ignore
-import { points as metricPoints, matchModel, familyColor } from "../lib/frontier.js";
+import { points as metricPoints, matchModel, sourceOf } from "../lib/frontier.js";
 
 /*
  * Subscriptions, the home page: what each plan is worth. A compact plan strip puts each plan's typical weekly value,
@@ -31,10 +27,10 @@ import { points as metricPoints, matchModel, familyColor } from "../lib/frontier
  */
 
 type View = "week" | "dollar" | "value";
-const VIEWS: Array<{ id: View; title: string; read: string }> = [
-  { id: "week", title: "Tasks a week", read: "Typical tasks one weekly limit pays for, at public API prices, against the score. Each line joins a plan's best trade-offs: up is a better model, right is more tasks." },
-  { id: "dollar", title: "Tasks per dollar", read: "Typical (median) tasks per week over the week's share of the plan's price across recent completed weeks, so a temporary promotion does not skew the comparison." },
-  { id: "value", title: "Value over time", read: "The API-equivalent value of one full limit, week by week, pooled across accounts." },
+const VIEWS: Array<{ id: View; tab: string; title: string }> = [
+  { id: "week", tab: "Tasks a week", title: "How many tasks each plan pays for in a week" },
+  { id: "dollar", tab: "Tasks per dollar", title: "How many tasks a week each dollar pays for" },
+  { id: "value", tab: "Value over time", title: "What one full limit is worth at API prices" },
 ];
 const params = new URLSearchParams(location.search);
 
@@ -113,38 +109,34 @@ function Subscriptions() {
     return [...groups.entries()].map(([title, items]) => ({ title, items }));
   });
   const series = createMemo(() => index() ? planSeries(plans(), metricPoints(index()!, lens()), { perDollar: view() === "dollar", metric: metric() }) : []);
+  const scoreAxis = () => ({ title: metric()?.label ?? "Score", log: false, percent: metric()?.format === "percent", higherBetter: true });
   const planOption = (size: Size) => optionPlans({
     plans: series(), size, labels: names() && size.width > 640, perDollar: view() === "dollar",
     labelPlan: focus(),
-    score: { title: metric()?.label ?? "Score", log: false, percent: metric()?.format === "percent", higherBetter: true },
+    score: scoreAxis(),
   });
 
-  const lines = (window: string) => createMemo(() => {
-    const h = history();
-    if (!h) return null;
-    const pts = trendPoints(h.product_series).filter((row: any) => row.window === window);
-    if (!pts.length) return null;
-    const names = [...new Set(pts.map((row: any) => row.product))] as string[];
-    const chart = valueLines(names.map((name) => ({
+  const valueLinesOf = (window: string): ValueLine[] => {
+    const pts = trendPoints(history()?.product_series).filter((row: any) => row.window === window);
+    return ([...new Set(pts.map((row: any) => row.product))] as string[]).map((name) => ({
       name, colour: colours().get(name) ?? "var(--series-1)",
       points: pts.filter((row: any) => row.product === name).map((row: any) => ({ x: row.completed_ms, y: row.estimate_usd,
-        tip: hoverHTML(name, [["Period", shortDate(row.completed_at)], ["Value", money(row.estimate_usd)], ["Pooled", counted(row)]]) })),
-      open: null,
-    })), { height: 260 });
-    return { chart, names };
-  });
-  const weekly = lines("weekly");
-  const five = lines("five_hour");
-  const activeTrend = () => (trendWindow() === "weekly" ? weekly() : five());
+        hover: hoverHTML(name, [["Period", shortDate(row.completed_at)], ["Value", money(row.estimate_usd)], ["Pooled", counted(row)]]) })),
+    }));
+  };
+  const trend = createMemo(() => valueLinesOf(trendWindow()));
+  const valueOption = (size: Size) => optionValue({ lines: trend(), size });
+  const note = () => {
+    const benchmark = metric()?.label ?? "the benchmark";
+    return view() === "value" ? `The median ${trendWindow() === "weekly" ? "weekly" : "5-hour"} limit of each plan, pooled across accounts.`
+      : view() === "dollar" ? `Score on ${benchmark} against the tasks a week for each dollar of the plan's price. Each line joins the plan's best models.`
+      : `Score on ${benchmark} against the tasks that one weekly limit pays for at API prices. Each line joins the plan's best models.`;
+  };
+  const source = () => view() === "value" ? "Measured by SubBench" : `Scores and costs: ${sourceOf(metric())}`;
+  // What a picture of the chart holds: every plan at its full colour, whichever one the pointer is on.
+  const shared = (): Shared => ({ title: asked().title, note: note(), source: source(), option: view() === "value" ? valueOption
+    : (size) => optionPlans({ plans: series(), size, labels: names(), perDollar: view() === "dollar", score: scoreAxis() }) });
   const modelsHref = () => `/models/?view=plans${view() === "dollar" ? "&basis=dollar" : ""}&lens=${encodeURIComponent(lens())}`;
-
-  // The person's most-used model over recent windows, named by the benchmark bundle when it can be.
-  const topModel = createMemo(() => {
-    const top = modelTotals(reports()?.models?.models || [], { windows: 6 })[0];
-    if (!top) return null;
-    const entity = index() ? matchModel(top.model, index()!.entities.model) : null;
-    return { name: entity?.label ?? top.model, share: top.share, matched: !!entity };
-  });
 
   const [limitFilter, setLimitFilter] = createSignal<"weekly" | "five_hour" | "all">("weekly");
   const [shown, setShown] = createSignal(20);
@@ -153,14 +145,16 @@ function Subscriptions() {
   const point = (name: string) => ({ onMouseEnter: () => setFocus(name), onMouseLeave: () => setFocus(null), onFocusIn: () => setFocus(name), onFocusOut: () => setFocus(null) });
 
   // The chart fills whatever viewport remains below the plan strip and stops above the fold.
+  let figure!: HTMLElement;
   let chartHost!: HTMLDivElement;
   const [chartHeight, setChartHeight] = createSignal<number | null>(null);
   const fitChart = () => {
-    if (!chartHost) return;
-    const scroller = chartHost.closest(".sb-scroll") as HTMLElement | null;
-    const top = chartHost.getBoundingClientRect().top + (scroller?.scrollTop ?? 0) - (scroller?.getBoundingClientRect().top ?? 0);
-    const scrollerTop = scroller?.getBoundingClientRect().top ?? 0;
-    setChartHeight(Math.max(320, Math.round(window.innerHeight - scrollerTop - top - 16)));
+    const scroller = chartHost?.closest(".sb-scroll");
+    if (!scroller) return;
+    const box = scroller.getBoundingClientRect(), host = chartHost.getBoundingClientRect();
+    const below = figure.getBoundingClientRect().bottom - host.bottom;
+    const edge = parseFloat(getComputedStyle(chartHost.closest(".sb-content")!).paddingTop);
+    setChartHeight(Math.max(320, Math.round(box.height - (host.top - box.top + scroller.scrollTop) - below - edge)));
   };
   onMount(() => {
     fitChart();
@@ -172,78 +166,54 @@ function Subscriptions() {
     onCleanup(() => { observer.disconnect(); window.removeEventListener("resize", fitChart); });
   });
 
-  return <Site page="subscriptions" title="Subscriptions" wide>
+  return <Site page="subscriptions">
 
     <section class="sb-plan-strip" aria-label="Plans">
-      <Show when={!reports.loading} fallback={<Skeleton height="7rem" />}>
-        <Show when={planSummaries().length} fallback={<div class="sb-plan-strip-empty">{reports()?.error ? `Subscription data unavailable: ${reports()!.error}` : "Nothing measured yet"}</div>}>
+      <Show when={!reports.loading} fallback={<Skeleton height="9rem" />}>
+        <Show when={planSummaries().length} fallback={<div class="sb-inset sb-note">{reports()?.error ? `Subscription data unavailable: ${reports()!.error}` : "Nothing measured yet"}</div>}>
           <For each={planSummaries()}>{(item) =>
-            <article class="sb-plan-summary" data-focus={focus() === item.plan.name ? "" : undefined} tabindex="0" {...point(item.plan.name)}>
-              <div class="sb-plan-summary-top">
-                <span class="sb-plan-summary-name"><Swatch colour={item.plan.colour} />{item.plan.name}</span>
-                <span class="sb-plan-summary-price">{item.plan.monthly ? `$${item.plan.monthly}/mo` : "scoped limit"}</span>
-              </div>
-              <div class="sb-plan-summary-value">{money(item.plan.value)}<small>/ typical week</small></div>
-              <div class="sb-plan-summary-meta">
-                <Show when={item.plan.multiple} fallback={<>≈ <b>{money(item.plan.value * 52 / 12)}</b> / month</>}>
-                  <span title="Typical weekly API-equivalent value divided by the weekly share of this plan's price">
-                    <b>{item.plan.multiple!.toFixed(1)}×</b> its price</span>
-                </Show>
-                <Show when={item.plan.machines}>{(n) => <span title="The median of every account that shares its figures"> · {n()} accounts</span>}</Show>
-              </div>
-              <div class="sb-plan-summary-limits">
-                <span class="sb-plan-summary-fact" title={fiveHourTitle(item.fiveHour)}><span class="sb-plan-fact-label">5-hour</span> <b>{fiveHourText(item.fiveHour)}</b></span>
+            <article class="sb-inset sb-plan" data-focus={focus() === item.plan.name ? "" : undefined} tabindex="0" {...point(item.plan.name)}>
+              <header><h2><Swatch colour={item.plan.colour} />{item.plan.name}</h2>
+                <span>{item.plan.monthly ? `$${item.plan.monthly} a month` : "Scoped limit"}</span></header>
+              <p class="sb-plan-value">{money(item.plan.value)}</p>
+              <p title={item.plan.weeks === 1 ? "The only full week measured in the last 35 days, at public API prices" : "The median week, at public API prices"}>of API use in {item.plan.weeks === 1 ? "the last full week" : "a typical week"}<Show when={item.plan.multiple}>, <b>{item.plan.multiple! < 10 ? item.plan.multiple!.toFixed(1) : Math.round(item.plan.multiple!)}× the price</b></Show>
+                <Show when={item.plan.machines}>{(n) => <span title="The median of every account that shares its figures"> · {plural(n(), "account")}</span>}</Show></p>
+              <dl>
+                <div title={fiveHourTitle(item.fiveHour)}><dt>5-hour limit</dt><dd>{fiveHourText(item.fiveHour)}</dd></div>
                 <Show when={item.live}>{(live: any) =>
-                  <span class="sb-plan-summary-fact sb-plan-summary-live" title={`${range(live())} · ${Math.round(live().covered_quota_percent ?? 0)}% of the limit measured`}>
-                    <span class="sb-plan-fact-label">this week</span> <b>{money(live().estimate_usd)}</b>
-                    <small>{Math.round(live().covered_quota_percent ?? 0)}% measured</small>
-                  </span>}</Show>
-              </div>
-              <Show when={item.scoped.length}>
-                <div class="sb-plan-summary-scoped">
-                  <For each={item.scoped}>{(other) =>
-                    <span class="sb-plan-summary-scoped-item" title="Scoped limit included in this plan">
-                      <span class="sb-plan-fact-label"><Swatch colour={other.colour} />{other.name.split(" · ").slice(1).join(" · ")} limit</span>
-                      <b>{money(other.value)}</b><span class="sb-plan-scoped-unit">/ typical week</span>
-                    </span>}</For>
-                </div>
-              </Show>
+                  <div title={`${range(live())} · from the ${Math.round(live().covered_quota_percent ?? 0)}% of the limit measured so far`}><dt>This week, {Math.round(live().covered_quota_percent ?? 0)}% measured</dt><dd>{money(live().estimate_usd)}</dd></div>}</Show>
+                <For each={item.scoped}>{(other) =>
+                  <div title="A separate weekly limit inside this plan"><dt><Swatch colour={other.colour} />{other.name.split(" · ").slice(1).join(" · ")} limit</dt><dd>{money(other.value)}</dd></div>}</For>
+              </dl>
             </article>}</For>
         </Show>
       </Show>
     </section>
 
-    <section class="sb-plan-view sb-canvas-main" aria-label="View">
-      <nav class="sb-questions" aria-label="Views">
-        <For each={VIEWS}>{(v) => <button type="button" class="sb-question" aria-pressed={view() === v.id} title={v.read} onClick={() => setView(v.id)}>{v.title}</button>}</For>
-        <span class="grow" />
-        <Show when={view() !== "value"} fallback={<Segmented label="Limit" size="sm" value={trendWindow()} onChange={setTrendWindow}
-          options={[{ value: "weekly", label: "Weekly" }, { value: "five_hour", label: "5-hour" }]} />}>
-          <Picker value={lens()} groups={lensGroups()} onChoose={setLens} placeholder="Find a benchmark" title="Benchmark" width="lg" />
-          <button type="button" class="sb-chip" aria-pressed={names()} title="Show model names on the chart" onClick={() => setNames(!names())}>Model names</button>
-          <a class="sb-chip" href={modelsHref()} title="Open this view in Models to add measures, limits and filters"><ExternalLinkIcon />Open in Models</a>
-        </Show>
-      </nav>
-      <div class="sb-canvas-title">
-        <h2 title={asked().read}>{view() === "value" ? `Value over time · ${trendWindow() === "weekly" ? "weekly limit" : "5-hour limit"}` : `${metric()?.label ?? ""} · ${asked().title.toLowerCase()}`}</h2>
-      </div>
-      <div class="sb-canvas-chart sb-plan-chart" ref={chartHost} style={chartHeight() ? { height: `${chartHeight()}px`, "min-height": "0" } : undefined}>
-        <Show when={view() !== "value"} fallback={
-          <Show when={activeTrend()} fallback={<Show when={!reports.loading} fallback={<Skeleton />}><div class="sb-chart-empty" style={{ height: "100%" }}>No confirmed windows yet</div></Show>}>
-            <Plot plotly={basic} data={() => activeTrend()!.chart.traces} layout={() => ({ ...activeTrend()!.chart.layout, height: undefined, autosize: true })} label="Value over time" />
-          </Show>}>
-          <Show when={index() && !reports.loading} fallback={<Skeleton />}>
-            <Show when={series().length} fallback={<div class="sb-chart-empty" style={{ height: "100%" }}>No plan covers a model with a cost per task on this benchmark. Pick another.</div>}>
-              <EChart option={planOption} api={setApi} label="What each plan gets done" />
-            </Show>
+    <Tools label="Chart" end={<>
+      <Show when={view() !== "value"}><a class="sb-chip" href={modelsHref()} title="Open this chart in Models, to add measures, limits and filters">Open in Models</a></Show>
+      <ShareMenu shared={shared} /></>}>
+      <Segmented label="View" size="sm" value={view()} onChange={setView} options={VIEWS.map((v) => ({ value: v.id, label: v.tab }))} />
+      <Show when={view() !== "value"} fallback={<Segmented label="Limit" size="sm" value={trendWindow()} onChange={setTrendWindow}
+        options={[{ value: "weekly", label: "Weekly" }, { value: "five_hour", label: "5-hour" }]} />}>
+        <Picker value={lens()} groups={lensGroups()} onChoose={setLens} placeholder="Find a benchmark" title="Benchmark" width="lg" />
+        <button type="button" class="sb-chip" aria-pressed={names()} onClick={() => setNames(!names())}><Show when={names()} fallback={<SquareIcon />}><SquareCheckIcon /></Show>Model names</button>
+      </Show>
+    </Tools>
+    <Figure ref={figure} title={asked().title} note={note()} source={source()}
+      legend={<div class="sb-narrow"><Legend items={(view() === "value" ? trend() : series()).map((line) => ({ label: line.name, colour: line.colour, kind: "dot" as const }))} /></div>}>
+      <div class="sb-figure-chart" ref={chartHost} style={chartHeight() ? { height: `${chartHeight()}px` } : undefined}>
+        <Show when={!reports.loading && index()} fallback={<Skeleton />}>
+          <Show when={view() === "value" ? trend().length : series().length} fallback={<div class="sb-chart-empty">{view() === "value" ? "No confirmed windows yet" : "No plan covers a model with a cost per task on this benchmark. Pick another."}</div>}>
+            <EChart option={(size) => view() === "value" ? valueOption(size) : planOption(size)} api={setApi} label={asked().title} />
           </Show>
         </Show>
       </div>
-    </section>
+    </Figure>
 
-    <Show when={!reports.loading} fallback={<Section title="Model mix over time"><Skeleton height="18rem" /></Section>}>
-      <Show when={reports()?.models?.models?.length} fallback={<Section title="Model mix over time"><Inset><div class="sb-chart-empty">No model tokens reported yet.</div></Inset></Section>}>
-        <MixOverTime models={reports()!.models.models} topModel={topModel()} labelOf={(model) => {
+    <Show when={!reports.loading} fallback={<Skeleton height="18rem" />}>
+      <Show when={reports()?.models?.models?.length} fallback={<Section title="Model mix over time"><Inset><div class="sb-note">No model tokens reported yet.</div></Inset></Section>}>
+        <MixOverTime models={reports()!.models.models} labelOf={(model) => {
           const entity = index() ? matchModel(model, index()!.entities.model) : null;
           return entity?.label ?? model;
         }} />
@@ -260,8 +230,8 @@ function Subscriptions() {
               <thead><tr><th>Completed</th><th>Product</th><th>Limit</th><th class="num">API equivalent</th><th class="num">Measured</th></tr></thead>
               <tbody><For each={estimates().slice(0, shown())}>{(row: any) =>
                 <tr>
-                  <td class="data">{shortDate(row.completed_at)}</td>
-                  <td><span style={{ display: "inline-flex", gap: "var(--space-sm)", "align-items": "center" }}><Swatch colour={colours().get(row.product)} />{row.product}</span></td>
+                  <td>{shortDate(row.completed_at)}</td>
+                  <td><span class="sb-keyed"><Swatch colour={colours().get(row.product)} />{row.product}</span></td>
                   <td>{windowLabel(row.window)}</td>
                   <td class="num">{money(row.estimate_usd)}</td>
                   <td class="num">{row.machines ? plural(row.machines, "account") : Number.isFinite(row.coverage_percent) ? `${Math.round(row.coverage_percent)}% of the limit` : "—"}</td>
@@ -270,7 +240,7 @@ function Subscriptions() {
           </table>
         </div>
         <Show when={estimates().length > shown()}>
-          <div style={{ padding: "var(--space-sm)" }}><DashMore count={estimates().length - shown()} onClick={() => setShown(shown() + 40)}>Show more</DashMore></div>
+          <div class="sb-table-more"><button type="button" class="sb-chip" onClick={() => setShown(shown() + 40)}>Show {Math.min(40, estimates().length - shown())} more</button></div>
         </Show>
       </Inset>
     </Section>
@@ -283,7 +253,7 @@ type MixWindow = "weekly" | "five_hour";
 type MixSpan = "8" | "12" | "26";
 
 // Model mix over time for one subscription: 100% stacked bars per window, colour-keyed by model.
-function MixOverTime(props: { models: any[]; topModel: { name: string; share: number; matched: boolean } | null; labelOf: (model: string) => string }) {
+function MixOverTime(props: { models: any[]; labelOf: (model: string) => string }) {
   const initial: MixProvider = props.models.some((row: any) => row.provider === "claude") ? "claude" : "codex";
   const [provider, setProvider] = createSignal<MixProvider>(initial);
   const [window, setWindow] = createSignal<MixWindow>("weekly");
@@ -296,32 +266,18 @@ function MixOverTime(props: { models: any[]; topModel: { name: string; share: nu
   // Everyone's mix is per week only, and in percent.
   const machines = createMemo(() => Math.max(0, ...providerRows().map((row: any) => row.machines ?? 0)));
   createEffect(() => { if (machines()) setWindow("weekly"); });
-  // Stable colours for the eight largest models of the selected subscription; the rest stack as "Other".
-  const modelNames = createMemo(() => {
-    const totals = new Map<string, number>();
-    for (const row of providerRows()) totals.set(row.model, (totals.get(row.model) || 0) + Number(row.total_tokens || 0));
-    return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([model]) => model);
-  });
-  // A model hierarchy estimate for vibrancy when usage rows have no benchmark score of their own:
-  // newer version numbers and higher tiers sit brighter within the subscription's family hue.
-  const modelPower = (label: string) => {
-    const text = String(label).toLowerCase().replace(/-20\d{6}$/, "").replace(/-(\d)-(\d)/g, "-$1.$2");
-    const version = Number(/(\d+(?:\.\d+)?)/.exec(text)?.[1] ?? 0);
-    const tier = /opus|fable/.test(text) ? 3 : /sonnet/.test(text) ? 2 : /haiku/.test(text) ? 1 : 2;
-    return tier * 100 + version;
-  };
-  const family = () => provider() === "claude" ? "Anthropic" : "OpenAI";
-  const colourOf = createMemo(() => {
-    const base = familyColor(family());
-    const v = familyVibrancy(
-      modelNames().map((model) => ({ group: model, family: family(), strength: modelPower(props.labelOf(model)) })),
-      { groupOf: (row: any) => row.group, familyOf: (row: any) => row.family, strengthOf: (row: any) => row.strength },
-    );
-    return new Map(modelNames().map((model) => [model, vibrantColor(base, v.get(model) ?? 1)]));
-  });
-  const categoryOf = (model: string) => modelNames().includes(model) ? model : "Other";
-  const colourFor = (name: string) => name === "Other" ? token("--series-other") : colourOf().get(name) ?? token("--series-other");
   const mix = createMemo(() => mixByWindow(providerRows(), { provider: provider(), window: window(), limit: Number(span()) }));
+  // What the shown windows used, largest first. A model under 1% is too thin to see, so it goes to "Other".
+  const used = createMemo(() => {
+    const totals = new Map<string, number>();
+    for (const row of mix()) for (const part of row.parts) totals.set(part.model, (totals.get(part.model) || 0) + Number(part.tokens || 0));
+    const all = [...totals.values()].reduce((sum, n) => sum + n, 0);
+    return [...totals].map(([model, tokens]) => ({ model, share: tokens / all })).sort((a, b) => b.share - a.share);
+  });
+  const modelNames = createMemo(() => used().filter((row) => row.share >= 0.01).slice(0, 8).map((row) => row.model));
+  const categoryOf = (model: string) => modelNames().includes(model) ? model : "Other";
+  // Parts that touch must be told apart, so this chart takes the categorical colours and not shades of one.
+  const colourFor = (name: string) => token(name === "Other" ? "--series-other" : `--series-${modelNames().indexOf(name) + 1}`);
   const categories = createMemo(() => {
     const present = new Set<string>();
     for (const row of mix()) for (const part of row.parts) present.add(categoryOf(part.model));
@@ -331,6 +287,8 @@ function MixOverTime(props: { models: any[]; topModel: { name: string; share: nu
   const optionMix = () => {
     const rows = mix();
     const cats = categories();
+    const p = palette();
+    const tilted = window() === "five_hour" || rows.length > 16;
     const tokensFor = (row: any, name: string) => row.parts.reduce((sum: number, part: any) =>
       sum + (categoryOf(part.model) === name ? Number(part.tokens || 0) : 0), 0);
     const series = cats.map((name) => ({
@@ -350,14 +308,10 @@ function MixOverTime(props: { models: any[]; topModel: { name: string; share: nu
       return shortDate(iso);
     };
     return {
-      backgroundColor: "transparent", animationDuration: 250,
-      textStyle: { fontFamily: fontOf("--font-sans") },
-      grid: { left: 54, right: 14, top: 14, bottom: window() === "five_hour" ? 68 : 52 },
+      backgroundColor: "transparent", animationDuration: 250, textStyle: { fontFamily: p.sans },
+      grid: { ...GRID, top: 12, bottom: tilted ? 72 : 32 },
       tooltip: {
-        trigger: "axis", axisPointer: { type: "shadow" }, confine: true, transitionDuration: 0, padding: [8, 10],
-        backgroundColor: token("--popover"), borderColor: alpha(token("--foreground"), 0.16), borderWidth: 1,
-        textStyle: { color: token("--foreground"), fontFamily: fontOf("--font-sans"), fontSize: 12 },
-        extraCssText: "border-radius:10px;box-shadow:0 18px 40px -12px rgba(0,0,0,.55);",
+        ...tooltip(p), trigger: "axis", axisPointer: { type: "shadow" },
         formatter: (params: any) => {
           const list = Array.isArray(params) ? params : [params];
           const row = rows[list[0]?.dataIndex];
@@ -370,43 +324,37 @@ function MixOverTime(props: { models: any[]; topModel: { name: string; share: nu
       },
       xAxis: {
         type: "category", data: rows.map((row: any) => labelDate(row.resets_at)),
-        axisLine: { show: false }, axisTick: { show: false }, splitLine: { show: false },
-        axisLabel: { color: token("--muted-foreground"), fontFamily: fontOf("--font-data"), fontSize: 11, hideOverlap: true,
-          rotate: window() === "five_hour" ? 32 : rows.length > 16 ? 32 : 0 },
+        ...axisLook("x", p), splitLine: { show: false },
+        axisLabel: { ...axisLook("x", p).axisLabel, rotate: tilted ? 32 : 0 },
       },
-      yAxis: {
-        type: "value", min: 0, max: 100, interval: 25,
-        axisLine: { show: false }, axisTick: { show: false },
-        axisLabel: { color: token("--muted-foreground"), fontFamily: fontOf("--font-data"), fontSize: 11, formatter: "{value}%" },
-        splitLine: { lineStyle: { color: token("--border") } },
-      },
+      yAxis: { ...axisLook("y", p), type: "value", min: 0, max: 100, interval: 25, axisLabel: { ...axisLook("y", p).axisLabel, formatter: "{value}%" } },
       series,
     };
   };
 
-  return <Section title="Model mix over time"
-    note={<>{props.topModel ? <>Most-used model: <b>{props.topModel.name}</b> ({Math.round(props.topModel.share * 100)}% of tokens). </> : null}{machines() ? `Average share of tokens per week across ${plural(machines(), "account")}.` : "Share of tokens per window for one subscription."}</>}
-    tools={<>
+  const title = () => `Which models ${provider() === "claude" ? "Claude Code" : "Codex"} used`;
+  const note = () => `${machines() ? `Average share of tokens per week across ${plural(machines(), "account")}.` : `Share of tokens in each ${window() === "weekly" ? "week" : "5-hour window"}.`}`
+    + (used().length ? ` Most used: ${props.labelOf(used()[0].model)}, ${Math.round(used()[0].share * 100)}%.` : "");
+  const legend = () => categories().map((name) => ({ label: name === "Other" ? "Other" : props.labelOf(name), colour: colourFor(name) }));
+  const source = "Measured by SubBench";
+
+  return <section class="sb-section" aria-label="Model mix over time">
+    <Tools label="Model mix" end={<ShareMenu shared={() => ({ title: title(), note: note(), source, legend: legend(), option: optionMix })} />}>
       <Segmented label="Subscription" size="sm" value={provider()} onChange={(v) => setProvider(v)}
         options={[{ value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex" }]} />
       <Show when={!machines()}><Segmented label="Limit" size="sm" value={window()} onChange={(v) => setWindow(v)}
         options={[{ value: "weekly", label: "Weekly" }, { value: "five_hour", label: "5-hour" }]} /></Show>
-      <span class="sb-mix-span"><span class="sb-note">Last</span>
-        <Segmented label="Recent windows" size="sm" value={span()} onChange={(v) => setSpan(v)}
-          options={[{ value: "8", label: "8" }, { value: "12", label: "12" }, { value: "26", label: "26" }]} />
-        <span class="sb-note">windows</span></span>
-    </>}>
-    <Inset>
-      <div class="sb-mix-chart">
-        <Show when={mix().length} fallback={<div class="sb-chart-empty" style={{ height: "100%" }}>No model mix data for this subscription yet.</div>}>
-          <EChart option={optionMix} label="Model mix over time" />
+      <Segmented label="How many windows" size="sm" value={span()} onChange={(v) => setSpan(v)}
+        options={(["8", "12", "26"] as const).map((n) => ({ value: n, label: `Last ${n}` }))} />
+    </Tools>
+    <Figure title={title()} note={note()} source={source} legend={<Legend items={legend().map((item) => ({ ...item, kind: "dot" as const }))} />}>
+      <div class="sb-figure-chart short">
+        <Show when={mix().length} fallback={<div class="sb-chart-empty">No model mix data for this subscription yet.</div>}>
+          <EChart option={optionMix} label={title()} />
         </Show>
       </div>
-      <Show when={categories().length}>
-        <Legend items={categories().map((name) => ({ label: name === "Other" ? "Other" : props.labelOf(name), colour: colourFor(name), kind: "dot" as const }))} />
-      </Show>
-    </Inset>
-  </Section>;
+    </Figure>
+  </section>;
 }
 
 mount(() => <Subscriptions />);

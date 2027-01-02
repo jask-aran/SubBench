@@ -88,26 +88,27 @@ export function niceTicks(lo, hi, count = 5) {
   return ticks;
 }
 
-// Decade ticks for a log axis, with 2x and 5x subdivisions when the span is short.
-export function logTicks(lo, hi) {
-  const ticks = [];
-  const start = Math.floor(Math.log10(lo));
-  const end = Math.ceil(Math.log10(hi));
-  const multipliers = end - start <= 2 ? [1, 2, 5] : [1];
-  for (let power = start; power <= end; power++) {
-    for (const m of multipliers) {
-      const value = m * 10 ** power;
-      if (value >= lo * 0.999 && value <= hi * 1.001) ticks.push(value);
+// Ticks for a log axis, at most about `room` of them: 1-2-5 in each decade, else whole decades, else every second
+// or third decade. A span under a decade gets evenly spaced values.
+export function logTicks(lo, hi, room = 10) {
+  const from = Math.floor(Math.log10(lo)), to = Math.ceil(Math.log10(hi));
+  const within = (multipliers, every = 1) => {
+    const ticks = [];
+    for (let power = from; power <= to; power++) {
+      if (power % every) continue;
+      for (const m of multipliers) {
+        const value = +(m * 10 ** power).toPrecision(12);
+        if (value >= lo && value <= hi) ticks.push(value);
+      }
     }
+    return ticks;
+  };
+  const fine = within([1, 2, 5]);
+  if (fine.length < 3) return niceTicks(lo, hi, 4).map((value) => +value.toPrecision(12));
+  if (fine.length <= room * 1.25) return fine;
+  for (const every of [1, 2, 3]) {
+    const ticks = within([1], every);
+    if (ticks.length <= room * 1.25 && ticks.length >= 2) return ticks;
   }
-  return ticks.length >= 2 ? ticks : [lo, hi];
-}
-
-export function niceMax(value) {
-  if (!(value > 0)) return 10;
-  const magnitude = 10 ** Math.floor(Math.log10(value));
-  for (const step of [1, 1.5, 2, 2.5, 3, 4, 5, 7.5, 10]) {
-    if (value <= step * magnitude) return step * magnitude;
-  }
-  return 10 * magnitude;
+  return within([1]);
 }

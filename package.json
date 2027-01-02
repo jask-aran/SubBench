@@ -14,14 +14,12 @@
     "test": "node --test tests/*.mjs"
   },
   "dependencies": {
-    "@fontsource-variable/geist": "5.2.9",
+    "@fontsource-variable/archivo": "6.0.3",
     "@kobalte/core": "0.13.12",
     "clsx": "2.1.1",
     "echarts": "6.1.0",
     "echarts-gl": "2.1.0",
     "lucide-solid": "1.25.0",
-    "plotly.js-basic-dist-min": "4.1.2",
-    "plotly.js-gl3d-dist-min": "4.1.2",
     "solid-js": "1.9.14"
   },
   "devDependencies": {

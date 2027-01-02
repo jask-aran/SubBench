@@ -27,6 +27,7 @@ import (
 
 const help = `subbench measures what coding-agent subscriptions deliver, from this machine's own logs.
 
+  subbench status [--refresh]                             what each plan is worth here, and is the collector running
   subbench watch [--provider all|claude|codex] [--once]   collect continuously, or once
   subbench service install|uninstall|status|logs          run the collector at login
   subbench config path|show|set KEY [VALUE]|unset KEY     the configuration file; without VALUE, set asks for it
@@ -36,7 +37,7 @@ const help = `subbench measures what coding-agent subscriptions deliver, from th
   subbench version
 
 --database PATH before the command names another database.
-The reports (status, values, chart, frontier, data, detail) are in the Python client,
+The reports (values, chart, frontier, data, detail) are in the Python client,
 subbench-reports. When it is installed, they work here too.
 `
 
@@ -90,6 +91,21 @@ func run(args []string) error {
 		return service(sub, *provider, *dryRun)
 	case "config":
 		return config(sub, args)
+	case "status":
+		flags := flag.NewFlagSet("status", flag.ContinueOnError)
+		refresh := flags.Bool("refresh", false, "compute the figures again")
+		asJSON := flags.Bool("json", false, "machine-readable, from subbench-reports")
+		if err := flags.Parse(args); err != nil {
+			return err
+		}
+		if *asJSON {
+			return reports(all)
+		}
+		return open(func(db *store.DB) error {
+			text, err := collect.Status(db, *refresh)
+			fmt.Print(text)
+			return err
+		})
 	case "doctor":
 		return open(func(db *store.DB) error {
 			text, good, err := collect.Doctor(db)

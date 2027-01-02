@@ -1,7 +1,8 @@
-import { alpha, fontOf, mix, token, SEQUENTIAL } from "./tokens";
-import { vibrantColor, labelStyle } from "./annotations";
+import { alpha, mix, token, SEQUENTIAL } from "./tokens";
+import { vibrantColor } from "./annotations";
+import { fittedAxis, labelPlace, labelStyle, palette as look, tooltip, GRID, TEXT } from "./charts";
 // @ts-ignore
-import { price, duration, integer } from "../lib/format.js";
+import { duration, integer } from "../lib/format.js";
 // @ts-ignore
 import { modelLabel, groupAnnotations, curveLabels, familyVibrancy, familyShapes } from "../lib/labels.js";
 // @ts-ignore
@@ -22,7 +23,7 @@ export type Row = {
 
 const fmtFor = (a: Axis) => (v: number) => {
   if (!Number.isFinite(v)) return "";
-  if (a.unit === "currency") return price(v);
+  if (a.unit === "currency") return v < 1 ? `$${+v.toPrecision(2)}` : `$${integer(+v.toPrecision(3))}`;
   if (a.unit === "duration") return duration(v);
   if (a.unit === "integer") return integer(v);
   if (a.unit === "speed") return `${Math.round(v)}/s`;
@@ -30,22 +31,7 @@ const fmtFor = (a: Axis) => (v: number) => {
   return Math.abs(v) >= 100 ? String(Math.round(v)) : String(+v.toFixed(1));
 };
 
-function palette() {
-  return {
-    ink: token("--foreground"), muted: token("--muted-foreground"), grid: token("--border"), card: token("--card"),
-    pop: token("--popover"), surface: token("--background"), sans: fontOf("--font-sans"), data: fontOf("--font-data"),
-    ramp: SEQUENTIAL.map(token),
-  };
-}
-
-function tooltip(p: ReturnType<typeof palette>) {
-  return {
-    trigger: "item", confine: true, transitionDuration: 0, borderWidth: 1, padding: [8, 10],
-    backgroundColor: p.pop, borderColor: alpha(p.ink, 0.16), textStyle: { color: p.ink, fontFamily: p.sans, fontSize: 12 },
-    extraCssText: "border-radius:10px;box-shadow:0 18px 40px -12px rgba(0,0,0,.55);",
-    formatter: (params: any) => params.data?.hover ?? "",
-  };
-}
+const palette = () => ({ ...look(), ramp: SEQUENTIAL.map(token) });
 
 // ---------------------------------------------------------------- 2D
 
@@ -58,17 +44,10 @@ export function option2d(o: {
 }) {
   const p = palette();
   const [ax, ay] = o.axes;
-  // Names sit beside their points inside the plot; overlaps are nudged apart, and what still collides is hidden.
-  const gutter = 24;
-  const axis = (a: Axis, name: string) => ({
-    type: a.log ? "log" : "value", name, nameLocation: "middle", nameGap: name === "x" ? 32 : 46, scale: !a.log,
-    nameTextStyle: { color: p.muted, fontFamily: p.sans, fontSize: 12 },
-    axisLabel: { color: p.muted, fontFamily: p.data, fontSize: 11, formatter: fmtFor(a), hideOverlap: true },
-    axisLine: { show: false }, axisTick: { show: false },
-    splitLine: { lineStyle: { color: p.grid } },
-  });
-  const xAxis = { ...axis(ax, "x"), name: ax.title + (ax.log ? " · log" : "") };
-  const yAxis = { ...axis(ay, "y"), name: ay.title + (ay.log ? " · log" : "") };
+  const top = o.colourAxis ? GRID.top + 48 : GRID.top;
+  const live = o.rows; // the dimmed ones too: a limit that moves must not move the axes
+  const xAxis = fittedAxis({ side: "x", name: ax.title, values: live.map((r) => r.v[0]), log: ax.log, length: o.size.width - GRID.left - GRID.right, higherBetter: ax.higherBetter, format: fmtFor(ax) });
+  const yAxis = fittedAxis({ side: "y", name: ay.title, values: live.map((r) => r.v[1]), log: ay.log, length: o.size.height - top - GRID.bottom, higherBetter: ay.higherBetter, format: fmtFor(ay) });
   const series: any[] = [];
   const vibrancy = familyVibrancy(o.rows, {
     groupOf: (r: Row) => r.group || r.key,
@@ -76,7 +55,7 @@ export function option2d(o: {
     strengthOf: (r: Row) => r.score ?? 0,
   });
   const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
-  const labelColour = (r: Row) => vibrantColor(r.colour, Math.max(0.62, vibrancy.get(r.group || r.key) ?? 1));
+  const labelColour = (r: Row) => mix(token(r.colour), p.ink, 0.25);
   const shapes = familyShapes(o.rows, {
     groupOf: (r: Row) => r.group || r.key,
     familyOf: (r: Row) => r.family ?? r.colour,
@@ -110,11 +89,9 @@ export function option2d(o: {
       data: [...best.map((r) => [r.v[0], r.v[1]]), [Math.max(...o.rows.filter((r) => !r.dim).map((r) => r.v[0])), best.at(-1)!.v[1]]],
       lineStyle: { color: alpha(p.ink, 0.85), width: 1.8 } });
   }
-  // A name to the right of a point near the right edge would run out of the plot, so those names sit to the left.
   const place = (v: number) => (ax.log ? Math.log10(Math.max(v, 1e-12)) : v);
-  const shown = o.rows.filter((r) => !r.dim).map((r) => place(r.v[0]));
-  const [x0, x1] = [Math.min(...shown), Math.max(...shown)];
-  const leftOf = (r: Row) => x1 > x0 && (place(r.v[0]) - x0) / (x1 - x0) > 0.72;
+  const [x0, x1] = [xAxis.min ?? 0, xAxis.max ?? 1].map(place);
+  const plotWidth = o.size.width - GRID.left - GRID.right;
   const point = (r: Row) => {
     const named = labelKeys.has(r.key);
     const colour = modelColour(r);
@@ -126,8 +103,8 @@ export function option2d(o: {
         borderColor: r.best && !r.dim ? p.ink : p.card, borderWidth: r.best && !r.dim ? 1.6 : 1,
       },
       // One annotation per model, at its best point; the hover card still names every effort level.
-      label: { show: named, formatter: modelLabel(r.short), position: leftOf(r) ? "left" : "right",
-        ...labelStyle(labelColour(r), { fontSize: 12, distance: 8 }) },
+      label: { show: named, formatter: modelLabel(r.short), // Above its point, where the lines between points seldom pass.
+        ...labelPlace(modelLabel(r.short), (place(r.v[0]) - x0) / (x1 - x0), plotWidth, 6), ...labelStyle(labelColour(r)) },
     };
   };
   const labelled = {
@@ -142,24 +119,24 @@ export function option2d(o: {
     data: ringed.map((r) => [r.v[0], r.v[1]]), itemStyle: { color: "rgba(0,0,0,0)", borderColor: p.ink, borderWidth: 1.6, opacity: 0.95 } });
   if (o.trend) series.push({ type: "line", silent: true, symbol: "none", z: 2, animation: false, data: o.trend.points,
     lineStyle: { color: alpha(p.ink, 0.5), width: 1.4, type: [6, 4] },
-    endLabel: { show: true, formatter: o.trend.label, color: p.muted, fontFamily: p.data, fontSize: 11, distance: 6 } });
+    endLabel: { show: true, formatter: o.trend.label, color: p.text, fontFamily: p.sans, fontSize: TEXT.tick, distance: 6 } });
   if (o.limits?.length) series.push({ type: "line", silent: true, data: [], markLine: {
     silent: true, symbol: "none", animation: false,
     lineStyle: { color: alpha(p.ink, 0.55), type: [4, 4], width: 1.2 },
-    label: { color: p.muted, fontFamily: p.data, fontSize: 11, position: "insideEndTop" },
+    label: { color: p.text, fontFamily: p.sans, fontSize: TEXT.tick, position: "insideEndTop" },
     data: o.limits.map((l) => ({ ...(l.axis === 0 ? { xAxis: l.value } : { yAxis: l.value }), label: { formatter: l.label } })),
   } });
   // The best fit inside the reader's limits: a double ring and its name, whatever else is named.
   const fit = o.rows.find((r) => r.fit);
   if (fit) series.push({ type: "scatter", z: 6, silent: true, symbol: "circle", symbolSize: 28,
     data: [{ value: [fit.v[0], fit.v[1]], label: { show: true, formatter: `Best fit · ${modelLabel(fit.short)}`, position: "top",
-      ...labelStyle(p.ink, { fontSize: 12, fontWeight: 600, distance: 10 }), backgroundColor: p.pop } }],
+      ...labelStyle(p.ink, { distance: 10 }) } }],
     itemStyle: { color: "rgba(0,0,0,0)", borderColor: p.ink, borderWidth: 2.4 } });
 
   return {
     backgroundColor: "transparent", animationDuration: 250,
     textStyle: { fontFamily: p.sans },
-    grid: { left: 64, right: gutter, top: o.colourAxis ? 52 : 16, bottom: 52 },
+    grid: { ...GRID, top },
     xAxis, yAxis, tooltip: tooltip(p), series,
     // Changing a measure redraws at once: points sliding from one meaning to another would suggest a link there is not.
     animationDurationUpdate: 0,
@@ -169,8 +146,8 @@ export function option2d(o: {
       type: "continuous", dimension: 2, seriesIndex: series.map((s, i) => (s.type === "scatter" && !s.silent ? i : -1)).filter((i) => i >= 0),
       min: Math.min(...o.rows.map((r) => r.v[2])), max: Math.max(...o.rows.map((r) => r.v[2])),
       inRange: { color: o.colourAxis.higherBetter ? p.ramp : [...p.ramp].reverse() }, calculable: true,
-      orient: "horizontal", left: 72, top: 0, itemHeight: 200, itemWidth: 10,
-      text: ["", o.colourAxis.title], textGap: 10, textStyle: { color: p.muted, fontFamily: p.sans, fontSize: 11 },
+      orient: "horizontal", left: 0, top: 0, itemHeight: 200, itemWidth: 10,
+      text: ["", o.colourAxis.title], textGap: 10, textStyle: { color: p.text, fontFamily: p.sans, fontSize: TEXT.tick },
       formatter: fmtFor(o.colourAxis),
     } } : {}),
   };
@@ -202,7 +179,7 @@ export function option3d(o: {
     strengthOf: (r: Row) => r.score ?? r.v[1],
   });
   const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
-  const labelColour = (r: Row) => vibrantColor(r.colour, Math.max(0.62, vibrancy.get(r.group || r.key) ?? 1));
+  const labelColour = (r: Row) => mix(token(r.colour), p.ink, 0.25);
   const shapes = familyShapes(o.rows, {
     groupOf: (r: Row) => r.group || r.key,
     familyOf: (r: Row) => r.family ?? r.colour,
@@ -211,12 +188,12 @@ export function option3d(o: {
   const shapeOf = (r: Row) => shapes.get(r.group || r.key) ?? "circle";
   const axis = (a: Axis) => ({
     type: "value", name: a.title, scale: true,
-    nameTextStyle: { color: p.muted, fontFamily: p.sans, fontSize: 12 },
-    axisLabel: { textStyle: { color: p.muted, fontFamily: p.data, fontSize: 11 }, formatter: (v: number) => fmtFor(a)(a.log ? 10 ** v : v) },
+    nameTextStyle: { color: p.ink, fontFamily: p.sans, fontSize: TEXT.title },
+    axisLabel: { textStyle: { color: p.text, fontFamily: p.sans, fontSize: TEXT.tick }, formatter: (v: number) => fmtFor(a)(a.log ? 10 ** v : v) },
     axisLine: { lineStyle: { color: alpha(p.ink, 0.25) } }, axisTick: { show: false },
     splitLine: { lineStyle: { color: alpha(p.ink, 0.08) } }, splitArea: { show: false },
     axisPointer: { lineStyle: { color: alpha(p.ink, 0.6) }, label: { formatter: (v: number) => fmtFor(a)(a.log ? 10 ** Number(v) : Number(v)),
-      textStyle: { color: p.ink, backgroundColor: p.pop, fontFamily: p.data } } },
+      textStyle: { color: p.ink, backgroundColor: p.pop, fontFamily: p.sans } } },
   });
   const item = (r: Row) => ({
     id: r.key, name: r.named ? modelLabel(r.short) : "", value: [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], hover: r.hover,
@@ -274,17 +251,17 @@ export function option3d(o: {
   });
   if (o.labels) for (const r of toName) {
     series.push({ type: "scatter3D", data: [{ ...item(r), name: modelLabel(r.short) }], symbolSize: r.best ? 12 : 7,
-      label: { show: true, formatter: "{b}", color: labelColour(r), fontFamily: p.sans, fontSize: 13, fontWeight: 600, distance: 3 },
+      label: { show: true, formatter: "{b}", color: labelColour(r), fontFamily: p.sans, fontSize: TEXT.label, fontWeight: 600, distance: 3 },
       emphasis: { itemStyle: { color: p.ink } } });
   }
   const view = VIEWS3D[o.view] ?? VIEWS3D.iso;
   // Pull the camera back in a short or narrow chart, so the whole box stays in frame at any window size.
-  const fit = o.size ? Math.max(1, 640 / Math.min(o.size.height, o.size.width * 0.62)) : 1;
+  const fit = o.size ? Math.max(1, 700 / Math.min(o.size.height, o.size.width * 0.62)) : 1;
   return {
     backgroundColor: "transparent", textStyle: { fontFamily: p.sans }, tooltip: tooltip(p),
     xAxis3D: axis(ax), yAxis3D: axis(ay), zAxis3D: axis(az),
     grid3D: {
-      boxWidth: 125, boxDepth: 125, boxHeight: 85, top: -20,
+      boxWidth: 125, boxDepth: 125, boxHeight: 85, top: -70,
       environment: "none", light: { main: { intensity: 1.1 }, ambient: { intensity: 0.4 } },
       axisPointer: { show: true, lineStyle: { color: alpha(p.ink, 0.5) } },
       viewControl: { projection: "perspective", alpha: view.alpha, beta: view.beta, distance: Math.round(205 * fit), minDistance: 110, maxDistance: 520,
@@ -298,17 +275,15 @@ export function option3d(o: {
   };
 }
 
-export { mix };
-
 // ---------------------------------------------------------------- plans
 
 /* How much work each plan gets done on one benchmark: x is tasks per week (the plan's weekly API-equivalent value over
    a model's cost per task), y the model's score. Each plan's best trade-offs (more tasks and a higher score than any
-   alternative on the same plan) are joined into that plan's curve, named at its end; everything else is a faint dot.
+   alternative on the same plan) are joined into that plan's curve, named above its first point, where no curve can pass; everything else is a faint dot.
    A plan only covers its provider's models, so each curve holds only those. */
 export type PlanSeries = { name: string; colour: string; dash: boolean; points: Array<{ key: string; label: string; short: string; group: string; family: string; tasks: number; score: number; hover: string; best: boolean }> };
 
-export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boolean; size: Size; perDollar?: boolean; labelPlan?: string | null }) {
+export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boolean; size: Size; perDollar?: boolean; labelPlan?: string | null; zoom?: boolean }) {
   const p = palette();
   const series: any[] = [];
   const taskTicks = (value: number) => {
@@ -319,14 +294,10 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     return String(+v.toFixed(1));
   };
   const allPoints = o.plans.flatMap((plan) => plan.points);
-  const taskValues = allPoints.map((q) => Number(q.tasks)).filter((v) => Number.isFinite(v) && v > 0);
-  const taskMax = (() => {
-    if (!taskValues.length) return undefined;
-    const peak = Math.max(...taskValues) * 1.06;
-    const power = 10 ** Math.floor(Math.log10(peak));
-    const step = [1, 1.25, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10].find((m) => m * power >= peak) ?? 10;
-    return step * power;
-  })();
+  const plotWidth = o.size.width - GRID.left - GRID.right;
+  const xAxis = fittedAxis({ side: "x", name: o.perDollar ? "Tasks a week for each dollar of the plan's price" : "Tasks a week", values: allPoints.map((q) => Number(q.tasks)),
+      log: true, length: plotWidth, higherBetter: true, format: taskTicks });
+  const along = (v: number) => Math.log(v / (xAxis.min ?? 1)) / Math.log((xAxis.max ?? 10) / (xAxis.min ?? 1));
   const shapes = familyShapes(allPoints, {
     groupOf: (q: any) => q.group,
     familyOf: (q: any) => q.family,
@@ -351,6 +322,13 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
       labelsByPlan.get(curveIndex)!.add(point.key);
     }
   }
+  // Plans' names stand over their first points. Where two would touch, the one further right goes a line higher.
+  const nameLift = new Map<string, number>();
+  const starts = curves.filter((c) => c.points.length).map((c) => ({ name: c.name, x: along(c.points[0].tasks) * plotWidth, half: c.name.length * 4.7 + 6 })).sort((a, b) => a.x - b.x);
+  starts.forEach((start, i) => {
+    const before = starts[i - 1];
+    nameLift.set(start.name, before && start.x - start.half < before.x + before.half ? nameLift.get(before.name)! + 1 : 0);
+  });
   o.plans.forEach((plan, planIndex) => {
     const colour = token(plan.colour);
     const best = plan.points.filter((q) => q.best).sort((a, b) => a.tasks - b.tasks);
@@ -360,7 +338,7 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
       type: "scatter", name: plan.name, z: 2, symbolSize: 6, silent: false,
       data: plan.points.filter((q) => !q.best).map((q) => ({ name: q.key, value: [q.tasks, q.score], hover: q.hover,
         symbol: shapeOf(q),
-        itemStyle: { color: alpha(colour, 0.22), borderWidth: 0 } })),
+        itemStyle: { color: alpha(colour, 0.4), borderWidth: 0 } })),
       itemStyle: { color: alpha(colour, 0.2), borderWidth: 0 },
       emphasis: { focus: "series", itemStyle: { opacity: 0.75 } },
       blur: { itemStyle: { opacity: 0.08 } },
@@ -371,34 +349,28 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
         symbol: shapeOf(q), symbolSize: 9,
         itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
         label: labelled?.has(q.key)
-          ? { show: true, formatter: modelLabel(q.short || q.label), position: "top", ...labelStyle(colour, { fontSize: 11, distance: 6 }) }
+          ? { show: true, formatter: modelLabel(q.short || q.label), ...labelPlace(modelLabel(q.short || q.label), along(q.tasks), plotWidth, 12), ...labelStyle(colour) }
           : { show: false } })),
       lineStyle: { color: colour, width: 3, type: plan.dash ? "dashed" : "solid" },
       itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
       labelLayout: { hideOverlap: true },
-      endLabel: { show: true, formatter: plan.name, ...labelStyle(colour, { fontSize: 13, fontWeight: 700, distance: 12 }) },
       emphasis: { focus: "series", lineStyle: { width: 4 } },
-      blur: { lineStyle: { opacity: 0.18 }, itemStyle: { opacity: 0.2 }, label: { opacity: 0.22 }, endLabel: { opacity: 0.25 } },
+      blur: { lineStyle: { opacity: 0.18 }, itemStyle: { opacity: 0.2 }, label: { opacity: 0.22 } },
+    });
+    // The curve falls to the right of its first point, so the space above that point is free for the plan's name.
+    // A narrow chart has no room for it: the legend below names the plans there.
+    if (best.length && o.size.width > 640) series.push({
+      type: "scatter", name: plan.name, z: 5, silent: true, symbolSize: 1, data: [[best[0].tasks, best[0].score]], itemStyle: { color: "transparent", opacity: 1 },
+      label: { show: true, formatter: plan.name, position: "top", ...labelStyle(colour, { fontSize: TEXT.series, fontWeight: 700, distance: 10 + 20 * (nameLift.get(plan.name) ?? 0) }) },
+      emphasis: { focus: "series" }, blur: { label: { opacity: 0.25 } },
     });
   });
-  const axis = (a: Axis, name: string, log: boolean) => ({
-    type: log ? "log" : "value", name, nameLocation: "middle", nameGap: name.startsWith("Tasks") || name.startsWith("Typical") ? 36 : 48, scale: !log,
-    nameTextStyle: { color: p.muted, fontFamily: p.sans, fontSize: 12 },
-    axisLabel: { color: p.muted, fontFamily: p.data, fontSize: 11, hideOverlap: true,
-      formatter: log && (name.startsWith("Tasks") || name.startsWith("Typical")) ? taskTicks : fmtFor(a) },
-    axisLine: { show: false }, axisTick: { show: false }, splitLine: { lineStyle: { color: p.grid } },
-  });
   return {
-    backgroundColor: "transparent", textStyle: { fontFamily: p.sans }, animationDuration: 250,
-    grid: { left: 68, right: 152, top: 18, bottom: 58 },
-    tooltip: tooltip(p),
-    xAxis: {
-      ...axis({ title: o.perDollar ? "Tasks / week / $" : "Tasks / week", log: true, unit: o.perDollar ? undefined : "integer", higherBetter: true },
-        o.perDollar ? "Tasks per week per $ of plan price · log" : "Typical tasks per week · log", true),
-      ...(taskMax ? { max: taskMax } : {}),
-    },
-    yAxis: axis(o.score, o.score.title, false),
-    dataZoom: [{ type: "inside", xAxisIndex: 0, filterMode: "none" }, { type: "inside", yAxisIndex: 0, filterMode: "none" }],
+    backgroundColor: "transparent", textStyle: { fontFamily: p.sans }, animationDuration: 250, grid: GRID, tooltip: tooltip(p),
+    xAxis,
+    yAxis: fittedAxis({ side: "y", name: o.score.title, values: allPoints.map((q) => q.score), log: false,
+      length: o.size.height - GRID.top - GRID.bottom, higherBetter: o.score.higherBetter, format: fmtFor(o.score) }),
+    ...(o.zoom ? { dataZoom: [{ type: "inside", xAxisIndex: 0, filterMode: "none" }, { type: "inside", yAxisIndex: 0, filterMode: "none" }] } : {}),
     series,
   };
 }

@@ -34,6 +34,7 @@ export const loadFrontier = () => (frontier ??= loadJSON("/data/frontier.json", 
 // Everything the site serves about subscriptions comes in one answer (/api/site), which the shell and the page share.
 // Requests to the Worker are what the site has least of, so a view makes one, and none within five minutes.
 export type Reports = { history: any | null; models: any | null; error: string | null };
+let lastGood: Reports | undefined;
 let loading: { at: number; answer: Promise<any> } | undefined;
 const loadSite = () => {
   if (!loading || Date.now() - loading.at > 60000) {
@@ -46,8 +47,10 @@ const loadSite = () => {
 export async function loadReports(): Promise<Reports> {
   try {
     const { owner, community } = await loadSite();
-    return { history: withEveryone(owner, community), models: { models: mixOfEveryone(owner?.models, community) }, error: null };
+    return (lastGood = { history: withEveryone(owner, community), models: { models: mixOfEveryone(owner?.models, community) }, error: null });
   } catch (error) {
+    // A refresh that fails leaves what the page already shows.
+    if (lastGood) return lastGood;
     return { history: null, models: null, error: String((error as Error)?.message ?? error) };
   }
 }
@@ -60,11 +63,10 @@ export async function refreshHealth() {
     setHealth((await loadSite()).health);
     setHealthError(null);
   } catch (error) {
-    setHealth(null);
     setHealthError(String((error as Error).message ?? error));
   }
 }
-export const healthState = () => (healthError() ? { state: "down", label: "Offline" } : freshness(health()));
+export const healthState = () => (healthError() && !health() ? { state: "down", label: "Offline" } : freshness(health()));
 
 // A push lands every half hour. Polling faster, or while the tab is hidden, only spends requests on a page that has
 // not changed.
@@ -129,17 +131,6 @@ export function productColors(names: Array<{ name: string; provider: string | nu
       const parentColour = out.get(parent) ?? base;
       out.set(item.name, item.name.includes(" · ") ? mix(parentColour, token("--background"), 0.26) : base);
     }
-  }
-  return out;
-}
-
-export function productDashes(names: Array<{ name: string; provider: string | null }>) {
-  const seen = new Map<string, number>();
-  const out = new Map<string, "solid" | "dash" | "dot">();
-  for (const { name, provider } of [...names].sort((a, b) => a.name.localeCompare(b.name))) {
-    const n = seen.get(provider ?? "") ?? 0;
-    seen.set(provider ?? "", n + 1);
-    out.set(name, (["solid", "dash", "dot"] as const)[Math.min(n, 2)]);
   }
   return out;
 }

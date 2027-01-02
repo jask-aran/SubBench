@@ -3,6 +3,8 @@ import test from "node:test";
 
 import { modelLabel, contiguousRuns, curveAnnotations, groupAnnotations, curveLabels, familyVibrancy, familyShapes, MODEL_SHAPES }
   from "../web/src/lib/labels.js";
+import { logTicks } from "../web/src/lib/format.js";
+import { sourceOf } from "../web/src/lib/frontier.js";
 
 test("a model label drops its reasoning tier so variants share one name", () => {
   assert.equal(modelLabel("Claude Opus 5.6 (max)"), "Claude Opus 5.6");
@@ -78,4 +80,17 @@ test("model shapes follow peak score within a family", () => {
   assert.equal(shapes.get("opus-low"), MODEL_SHAPES[2]);
   assert.equal(shapes.get("gpt"), MODEL_SHAPES[0]);
   assert.equal(shapes.get("mini"), MODEL_SHAPES[1]);
+});
+
+test("log ticks are 1-2-5 when there is room, and whole decades when there is not", () => {
+  assert.deepEqual(logTicks(1.5, 60, 10), [2, 5, 10, 20, 50]);
+  assert.deepEqual(logTicks(0.004, 40, 4), [0.01, 0.1, 1, 10]);
+  assert.ok(logTicks(0.00001, 900000, 4).length <= 5);
+  // A span under a decade still gets more than one tick.
+  assert.ok(logTicks(3, 7, 10).length >= 3);
+});
+
+test("a benchmark names its publisher", () => {
+  assert.equal(sourceOf({ group: "AA indexes" }), "Artificial Analysis");
+  assert.equal(sourceOf({ group: "DeepSWE" }), "DeepSWE");
 });

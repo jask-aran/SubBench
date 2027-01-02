@@ -141,7 +141,7 @@ serve the old page. The deploy reports success.
 | `worker/index.js` | The Cloudflare Worker. Validation and storage only. |
 | `client/` | The Go client: the collector as one small program. It must give the Python client's output exactly. |
 | `src/subbench/frontier.py` | `subbench frontier`: weekly value against benchmark task cost. |
-| `web/` | The site: Vite, SolidJS, Conduit components v2 and Plotly. Refer to `docs/how-it-works.md`, section 4. |
+| `web/` | The site: Vite, SolidJS, Conduit components v2 and ECharts. Refer to `docs/how-it-works.md`, section 4, and `docs/design.md`. |
 | `scripts/dev-server.mjs` | Preview of the built site with demo, saved or live reports. |
 | `LLM-Pareto/` | The benchmark scrapers and the bundle export. Refer to its README. |
 

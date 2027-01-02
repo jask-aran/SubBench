@@ -362,3 +362,9 @@ export function bestWithinBy(items, getA, getB, getScore, capA, capB) {
   }
   return best;
 }
+
+// Who publishes a benchmark, from its group: "AA indexes" and "AA benchmarks" are both Artificial Analysis.
+export function sourceOf(metric) {
+  const word = String(metric?.group ?? "").split(" ")[0];
+  return word === "AA" ? "Artificial Analysis" : word || "the benchmark's publisher";
+}

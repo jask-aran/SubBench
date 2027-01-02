@@ -48,7 +48,6 @@
 /* Icons muted at rest, white on the cursor; a current icon is drawn an eighth of its size (3 units), not a tenth. */
 .ui-row > .ui-icon { color: var(--muted-foreground); }
 .ui-row:is([data-highlighted], [data-checked]) > .ui-icon { color: var(--foreground); }
-:is(.ui-row[data-checked] > .ui-icon, .ui-nav-row[aria-current="page"] > .ui-nav-icon, .ui-tabs > [aria-selected="true"]) svg.lucide { stroke-width: 3; }
 /* A harness mark rests greyed with its row and shows its colour on the cursor or the current row. */
 .ui-row .ui-harness-mark { filter: grayscale(1); opacity: var(--opacity-rest); }
 .ui-row:is([data-highlighted], [data-checked]) .ui-harness-mark { filter: none; opacity: 1; }
@@ -146,7 +145,7 @@ button.ui-chevron > svg { width: 100%; height: 100%; }
 .ui-row[data-indent] { width: calc(100% - var(--icon) - var(--row-gap)); margin-left: calc(var(--icon) + var(--row-gap)); }
 /* An edit's check column: a box per row, ticked when chosen; chosen rows wear the wash. */
 .ui-row-check { display: inline-grid; width: var(--icon); height: var(--icon); flex: none; place-items: center; border: var(--hairline) solid color-mix(in oklch, var(--foreground), transparent var(--tone-line)); border-radius: var(--radius-inset); }
-.ui-row-check > svg { width: var(--icon-sm); height: var(--icon-sm); stroke-width: 3; }
+.ui-row-check > svg { width: var(--icon-sm); height: var(--icon-sm); }
 .ui-row[data-picked] { background: var(--tint); color: var(--foreground); }
 .ui-row[data-picked] > .ui-row-check { border-color: var(--foreground); background: var(--foreground); color: var(--background); }
 

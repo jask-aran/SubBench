@@ -104,7 +104,7 @@ export function DashIconButton(props: JSX.ButtonHTMLAttributes<HTMLButtonElement
   return <button type="button" {...rest} class="ui-dash-icon">{local.children ?? <Icons.More />}</button>;
 }
 
-/** A section's name, the strong one: Geist at the strong weight, sentence case, an optional count in data. The quiet
+/** A section's name, the strong one: the strong weight, sentence case, an optional count in data. The quiet
  *  section label (menus, Settings, the sidebar) is the other role. */
 export function GroupHeading(props: { id?: string; count?: number | string | null; children: JSX.Element }) {
   return <h2 id={props.id} class="ui-group-heading">{props.children}<Show when={props.count != null}><small>{props.count}</small></Show></h2>;

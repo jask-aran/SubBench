@@ -1,7 +1,7 @@
 /* Nav: the sidebar on the frame (DESIGN Interaction, List row). A pane of a head, a list and a foot; a list of
    groups under labels, rows, folders that open, and the narrow rail's buttons. Rows rest grey; the cursor (hover,
    keyboard focus, a press, a held focus, a selection) is the wash and white; current is white at the current
-   weight with a heavier stroke and no fill, and so is the folder holding it (within); open beside is white at
+   weight with no fill, and so is the folder holding it (within); open beside is white at
    the resting weight. The sizes are the density's tokens. */
 @font-face { font-family: "Conduit Wordmark"; src: url("../fonts/druk-wide-web-super.woff2") format("woff2"); font-style: normal; font-weight: 400; font-display: swap; }
 :root, [data-density], .ui-nav-pane {
@@ -73,7 +73,6 @@
 .ui-nav-row[data-open] { color: var(--foreground); }
 .ui-nav-row:is(:focus-visible, [data-focus-shown], [data-held], [data-held-within], [aria-current="page"], [data-within]) .ui-nav-icon { color: var(--foreground); }
 @media (hover: hover) { .ui-nav-row:is(:hover, :focus-visible, :active, [data-focus-shown], [data-held], [data-held-within], [aria-current="page"], [data-within]) .ui-nav-icon { color: var(--foreground); } }
-:is(.ui-nav-row:is([aria-current="page"], [data-within]), .ui-rail-button[aria-current="page"]) svg.lucide { stroke-width: 3; }
 /* While the keyboard moves the cursor, a row under a still pointer rests until the pointer moves: only the cursor
    is washed. An override, not pointer-events: Chromium keeps :hover on an element that stops taking the pointer. */
 @media (hover: hover) { .ui-nav-pane[data-keyboard-cursor] :is(.ui-nav-row, .ui-rail-button):hover:not(:focus-visible, [data-focus-shown], [data-selected], [data-held], [data-held-within]) { background: transparent; } }

@@ -52,9 +52,9 @@ export function Field(props: { label: JSX.Element; plain?: boolean; inline?: boo
     : <label class="ui-field" data-inline={props.inline ? "" : undefined}>{inner()}</label>;
 }
 
-export function Input(props: JSX.InputHTMLAttributes<HTMLInputElement>) {
-  const [local, rest] = splitProps(props, ["class"]);
-  return <input {...rest} class={cn("ui-input", local.class)} />;
+export function Input(props: Omit<JSX.InputHTMLAttributes<HTMLInputElement>, "size"> & { size?: "sm" }) {
+  const [local, rest] = splitProps(props, ["class", "size"]);
+  return <input {...rest} data-size={local.size} class={cn("ui-input", local.class)} />;
 }
 
 /** A select's trigger: a field with a chevron, or bare (its value and a chevron, as in a settings row). A menu's behaviour opens it (Select in components/menus.tsx). */
