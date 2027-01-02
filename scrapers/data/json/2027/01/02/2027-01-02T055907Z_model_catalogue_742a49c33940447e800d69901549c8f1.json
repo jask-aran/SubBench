@@ -1,0 +1,872 @@
+{
+  "archive_version": 2,
+  "collected_at": "2027-01-02T05:59:07Z",
+  "job": {
+    "collection_id": "623e0a3bf38c4cc19fe791d828cdf6d3",
+    "eligibility": "all",
+    "include_deprecated": true,
+    "since": null,
+    "type": "model_catalogue"
+  },
+  "response": {
+    "collected_at": "2027-01-02T05:59:07Z",
+    "data": {
+      "count": 105,
+      "eligibility": "all",
+      "include_deprecated": true,
+      "models": [
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "grok-5-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "grok-5"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "grok-5-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "grok-5-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "ling-3-3-flash"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-opus-5-6"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-opus-5-6-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-opus-5-6-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-sonnet-5-6"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-opus-5-6-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-opus-5-6-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-sonnet-5-6-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-sonnet-5-6-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-sonnet-5-6-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-sonnet-5-6-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "kimi-k3-2-flash"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "kimi-k3-2-flash-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "kimi-k3-2-flash-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "subq-savant-1-5"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "kimi-k3-2-flash-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "kimi-k3-2-flash-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-helium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-helium-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-helium-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "muse-glimmer-1-5"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-helium-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-helium-minimal"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "mistral-5-0-flash"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "mistral-5-0-nano"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "deepseek-v4-1-flash"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "deepseek-v4-1-flash-1214-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "deepseek-v4-1-flash-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "deepseek-v4-1-flash-non-reasoning"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-3-astra"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-3-astra-persistent"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-3-astra-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-3-astra-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-3-astra-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-3-astra-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "muse-ember-1-1"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "muse-ember-1-1-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "muse-ember-1-1-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "solar-mini-4-5"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "qwen4-35b-a3b"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "qwen4-35b-a3b-non-reasoning"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "minimax-m4"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "minimax-m4-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "glm-5-4"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "glm-5-4-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "amazon-ergo"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "step-5"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "ernie-5-5-flash"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "inkling-2-mini"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-neon"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-neon-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-neon-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-neon-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-2-sol"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-2-sol-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-2-sol-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-2-sol-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-2-sol-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "qwen4-max"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "tencent-hy4-flash"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-hydrogen"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-hydrogen-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-hydrogen-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-hydrogen-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-fable-5-2"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-fable-5-2-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-fable-5-2-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-fable-5-2-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-fable-5-2-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "inkling-2-small"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "tencent-hy4"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "mistral-large-4"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-carbon"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-carbon-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gemini-4-carbon-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-1-terra"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-1-terra-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-1-terra-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-1-terra-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-1-terra-non-reasoning"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-1-terra-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "kimi-k3-1-pro"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "reflection-beam"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "nemotron-3-5-super-vl"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "muse-wonder"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "muse-wonder-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-haiku-5-5"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-haiku-5-5-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-haiku-5-5-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-haiku-5-5-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "claude-haiku-5-5-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-luna"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-luna-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-luna-high"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-luna-medium"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-luna-non-reasoning"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "gpt-6-luna-low"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "mimo-v2-6-pro"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "glm-5-3-flash"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "north-mini-code"
+        },
+        {
+          "$delta": {
+            "from": "b9920222149d42fbb1029a12b8e586dc",
+            "remove": [],
+            "set": {}
+          },
+          "slug": "command-a-plus"
+        }
+      ],
+      "output_fields": "all",
+      "since": null,
+      "sources": {
+        "general": "https://artificialanalysis.ai/leaderboards/models"
+      },
+      "unresolved": []
+    },
+    "entity_type": "model_catalogue",
+    "schema_version": 2,
+    "status": "success"
+  },
+  "response_sha256": "c8efbf3deecf1c4638f97d585a0cc6f62e650d6139140fdbcddee770d7650551",
+  "run_id": "742a49c33940447e800d69901549c8f1"
+}

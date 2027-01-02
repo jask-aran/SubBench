@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Persist verbose collections as recoverable JSON records and SQLite snapshots."""
+"""Persist verbose collections as recoverable JSON records and SQLite snapshots.
+
+A JSON record holds only what changed: a model or agent that the archive already has this month is
+written as its difference from that earlier snapshot (see `compress`). The first collection of a month
+is written whole, so a month never needs the files of another. SQLite always holds whole snapshots.
+"""
 
 from __future__ import annotations
 
@@ -22,7 +27,8 @@ from typing import Any, Iterable
 import artificial_analysis_v2 as scraper
 
 
-ARCHIVE_VERSION = 1
+ARCHIVE_VERSION = 2
+READABLE_VERSIONS = (1, 2)  # version 1 has no differences
 DEFAULT_DATA_DIR = Path("data")
 DATABASE_NAME = "archive.sqlite3"
 JSON_DIRECTORY = "json"
@@ -140,25 +146,118 @@ def json_relative_path(record: dict[str, Any]) -> Path:
     return Path(year, month, day, f"{record['collected_at'].replace(':', '')}_{job_type}_{record['run_id']}.json")
 
 
+# The entities of each kind of record: their type, the field of `data` with them, and the field that names one.
+ENTITY_LISTS = {
+    "model_catalogue": ("model_catalogue_entry", "models", "slug"),
+    "models": ("model", "models", "slug"),
+    "coding_agents": ("coding_agent_configuration", "coding_agents", "id"),
+}
+DELTA_KEY = "$delta"
+
+
+def entity_payloads(record: dict[str, Any]) -> list[dict[str, Any]]:
+    data = record["response"].get("data") or {}
+    if "model" in data:
+        return [data["model"]]
+    return data.get(ENTITY_LISTS[record["job"]["type"]][1]) or []
+
+
 def entities(record: dict[str, Any]) -> Iterable[tuple[str, str, str | None, dict[str, Any]]]:
-    response = record["response"]
     job_type = record["job"]["type"]
-    data = response.get("data") or {}
-    if job_type == "model_catalogue":
-        for model in data.get("models") or []:
-            yield "model_catalogue_entry", model["slug"], model.get("release_date"), model
-    elif job_type == "models":
-        models = [data["model"]] if "model" in data else data.get("models") or []
-        for model in models:
-            yield "model", model["slug"], (model.get("model_metadata") or {}).get("release_date"), model
-    elif job_type == "coding_agents":
-        for agent in data.get("coding_agents") or []:
-            yield "coding_agent_configuration", agent["id"], None, agent
-    elif job_type == "frontier_manifest":
-        manifest = data["manifest"]
+    if job_type == "frontier_manifest":
+        manifest = record["response"]["data"]["manifest"]
         yield "frontier_collection", manifest["collection_id"], None, manifest
-    else:
+        return
+    if job_type not in ENTITY_LISTS:
         raise ArchiveError(f"Unknown archive job type {job_type!r}")
+    entity_type, _, identifier = ENTITY_LISTS[job_type]
+    for payload in entity_payloads(record):
+        metadata = payload.get("model_metadata") or {} if job_type == "models" else payload
+        yield entity_type, payload[identifier], None if job_type == "coding_agents" else metadata.get("release_date"), payload
+
+
+def difference(old: Any, new: Any, path: str = "") -> tuple[dict[str, Any], list[str]]:
+    """What turns `old` into `new`: values to set and keys to remove, by JSON pointer."""
+    if isinstance(old, dict) and isinstance(new, dict):
+        pairs = [(str(key).replace("~", "~0").replace("/", "~1"), key) for key in new]
+        removed = [f"{path}/{str(key).replace('~', '~0').replace('/', '~1')}" for key in old if key not in new]
+    elif isinstance(old, list) and isinstance(new, list) and len(old) == len(new):
+        pairs, removed = [(str(index), index) for index in range(len(new))], []
+    else:
+        # 1, 1.0 and True are equal in Python and are not the same JSON.
+        return ({}, []) if type(old) is type(new) and old == new else ({path: new}, [])
+    changed: dict[str, Any] = {}
+    for name, key in pairs:
+        if isinstance(old, dict) and key not in old:
+            changed[f"{path}/{name}"] = new[key]
+            continue
+        inner_changed, inner_removed = difference(old[key], new[key], f"{path}/{name}")
+        changed.update(inner_changed)
+        removed.extend(inner_removed)
+    return changed, removed
+
+
+def apply_difference(old: Any, changed: dict[str, Any], removed: list[str]) -> Any:
+    """`old`, changed in place."""
+    def parent(pointer: str) -> tuple[Any, Any]:
+        node = old
+        *way, last = [part.replace("~1", "/").replace("~0", "~") for part in pointer.split("/")[1:]]
+        for part in way:
+            node = node[int(part) if isinstance(node, list) else part]
+        return node, int(last) if isinstance(node, list) else last
+
+    for pointer in removed:
+        node, key = parent(pointer)
+        del node[key]
+    for pointer, value in changed.items():
+        node, key = parent(pointer)
+        node[key] = value
+    return old
+
+
+def compress(connection: sqlite3.Connection, record: dict[str, Any]) -> dict[str, Any]:
+    """The record as it is written: each payload as its difference from the newest one this month."""
+    job_type = record["job"]["type"]
+    if job_type not in ENTITY_LISTS:
+        return record
+    compressed = json.loads(json.dumps(record))
+    entity_type, _, identifier = ENTITY_LISTS[job_type]
+    for payload in entity_payloads(compressed):
+        row = connection.execute(
+            "SELECT run_id, payload_json FROM snapshots WHERE entity_type = ? AND entity_id = ? "
+            "AND collected_at >= ? AND collected_at <= ? ORDER BY collected_at DESC, rowid DESC LIMIT 1",
+            (entity_type, payload[identifier], record["collected_at"][:7], record["collected_at"]),
+        ).fetchone()
+        if not row:
+            continue
+        changed, removed = difference(json.loads(row[1]), payload)
+        delta = {identifier: payload[identifier], DELTA_KEY: {"from": row[0], "set": changed, "remove": removed}}
+        if len(canonical_json(delta)) < len(canonical_json(payload)):
+            payload.clear()
+            payload.update(delta)
+    return compressed
+
+
+def expand(connection: sqlite3.Connection, record: dict[str, Any], source: Path | None = None) -> dict[str, Any]:
+    """The whole record, in place, from its written form. `connection` must have the records before it."""
+    job_type = record.get("job", {}).get("type")
+    if job_type not in ENTITY_LISTS or "response" not in record:
+        return record
+    entity_type, _, identifier = ENTITY_LISTS[job_type]
+    for payload in entity_payloads(record):
+        delta = payload.get(DELTA_KEY)
+        if delta is None:
+            continue
+        row = connection.execute(
+            "SELECT payload_json FROM snapshots WHERE run_id = ? AND entity_type = ? AND entity_id = ?",
+            (delta["from"], entity_type, payload[identifier]),
+        ).fetchone()
+        if not row:
+            raise ArchiveError(f"{source or 'archive record'} needs run {delta['from']} for {payload[identifier]}, and the archive does not have it")
+        whole = apply_difference(json.loads(row[0]), delta["set"], delta["remove"])
+        payload.clear()
+        payload.update(whole)
+    return record
 
 
 def validate_archive_record(record: dict[str, Any], source: Path | None = None) -> None:
@@ -167,7 +266,7 @@ def validate_archive_record(record: dict[str, Any], source: Path | None = None) 
     missing = required - record.keys()
     if missing:
         raise ArchiveError(f"{label} is missing fields: {', '.join(sorted(missing))}")
-    if record["archive_version"] != ARCHIVE_VERSION:
+    if record["archive_version"] not in READABLE_VERSIONS:
         raise ArchiveError(f"{label} uses unsupported archive version {record['archive_version']!r}")
     if digest(record["response"]) != record["response_sha256"]:
         raise ArchiveError(f"{label} failed its SHA-256 check")
@@ -201,14 +300,14 @@ def persist(data_dir: Path, job: dict[str, Any], response: dict[str, Any]) -> Pe
     record = make_archive_record(job, response)
     relative = json_relative_path(record)
     destination = json_dir / relative
-    atomic_json_write(destination, record)
-    try:
-        with closing(connect_database(database)) as connection:
-            with connection:
-                insert_record(connection, record, relative)
-    except Exception:
-        # Deliberately retain the durable JSON record for a later rebuild.
-        raise
+    with closing(connect_database(database)) as connection:
+        written = compress(connection, record)
+        # Read back before it is kept, so that a file that cannot be rebuilt is never written.
+        validate_archive_record(expand(connection, json.loads(json.dumps(written)), destination), destination)
+        # The JSON record comes first: if the insert fails, a rebuild still has it.
+        atomic_json_write(destination, written)
+        with connection:
+            insert_record(connection, record, relative)
     return PersistedRun(destination, record["run_id"])
 
 
@@ -255,6 +354,7 @@ def collect(args: argparse.Namespace) -> tuple[list[Path], dict[str, Any]]:
     selected_slugs: list[str] = []
     skipped: list[dict[str, str]] = []
     failure: str | None = None
+    match_database(args.data_dir)
 
     try:
         if not args.no_catalogue:
@@ -299,7 +399,7 @@ def collect(args: argparse.Namespace) -> tuple[list[Path], dict[str, Any]]:
         elif not args.no_model_details:
             raise ArchiveError("Automatic model discovery requires the catalogue")
 
-        known_tokens = latest_eval_tokens(paths(args.data_dir)[1])
+        known_tokens = latest_eval_tokens(args.data_dir)
         eval_pages: dict[str, Any] = {}
         for batch_number, slugs in enumerate(batch_slugs(selected_slugs), start=1):
             job = {
@@ -363,46 +463,50 @@ def collect(args: argparse.Namespace) -> tuple[list[Path], dict[str, Any]]:
     return written, manifest
 
 
-def latest_eval_tokens(json_dir: Path) -> dict[str, dict[str, float]]:
+def match_database(data_dir: Path) -> None:
+    """Rebuild SQLite if its runs are not those of the JSON records, for example after a git pull.
+
+    A new record is a difference from a run in SQLite, so that run must be in the JSON records too.
+    """
+    database, json_dir = paths(data_dir)
+    written = {path.stem.rsplit("_", 1)[1] for path in json_dir.rglob("*.json")} if json_dir.exists() else set()
+    with closing(connect_database(database)) as connection:
+        stored = {row[0] for row in connection.execute("SELECT run_id FROM collection_runs")}
+    if stored != written:
+        rebuild(data_dir, replace=True)
+
+
+def latest_eval_tokens(data_dir: Path) -> dict[str, dict[str, float]]:
     """Each model's newest complete per-evaluation output tokens per task in the archive.
 
     Since 2026-11-14 AA publishes these only for the models its charts show by default, so a
     collection carries the archived ones forward (the scraper checks they still hold).
     """
     known: dict[str, dict[str, float]] = {}
-    if not json_dir.exists():
-        return known
-    for path in sorted(json_dir.rglob("*_models_*.json"), key=lambda p: p.name, reverse=True):
-        try:
-            data = json.loads(path.read_text(encoding="utf-8"))["response"]["data"]
-        except (OSError, json.JSONDecodeError, KeyError, TypeError):
-            continue
-        for model in data.get("models") or ([data["model"]] if data.get("model") else []):
-            slug = model.get("slug")
-            rows = model.get("index_evaluations") or []
-            if slug in known or not rows or any(row.get("output_tokens_per_task") is None for row in rows):
-                continue
-            known[slug] = {row["slug"]: row["output_tokens_per_task"] for row in rows}
+    with closing(connect_database(paths(data_dir)[0])) as connection:
+        for slug, rows_json in connection.execute(
+            "SELECT entity_id, json_extract(payload_json, '$.index_evaluations') FROM snapshots "
+            "WHERE entity_type = 'model' ORDER BY collected_at DESC, rowid DESC"
+        ):
+            rows = json.loads(rows_json or "[]") if slug not in known else []
+            if rows and all(row.get("output_tokens_per_task") is not None for row in rows):
+                known[slug] = {row["slug"]: row["output_tokens_per_task"] for row in rows}
     return known
 
 
-def load_json_records(json_dir: Path) -> list[tuple[Path, dict[str, Any]]]:
-    records: list[tuple[Path, dict[str, Any]]] = []
-    if not json_dir.exists():
-        return records
-    for path in sorted(json_dir.rglob("*.json")):
+def read_json_records(json_dir: Path, connection: sqlite3.Connection) -> Iterable[tuple[Path, dict[str, Any]]]:
+    """Each record whole, oldest first. `connection` must have each one before the next is read."""
+    for path in sorted(json_dir.rglob("*.json"), key=lambda path: path.name) if json_dir.exists() else []:
         try:
             record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
             raise ArchiveError(f"Cannot read {path}: {exc}") from exc
-        validate_archive_record(record, path)
-        records.append((path.relative_to(json_dir), record))
-    return records
+        validate_archive_record(expand(connection, record, path), path)
+        yield path.relative_to(json_dir), record
 
 
 def rebuild(data_dir: Path, replace: bool) -> tuple[int, int]:
     database, json_dir = paths(data_dir)
-    records = load_json_records(json_dir)
     if database.exists() and not replace:
         raise ArchiveError(f"{database} already exists; pass --replace after preserving a backup")
     data_dir.mkdir(parents=True, exist_ok=True)
@@ -410,33 +514,33 @@ def rebuild(data_dir: Path, replace: bool) -> tuple[int, int]:
     try:
         with closing(connect_database(temporary)) as connection:
             with connection:
-                for relative, record in records:
+                for relative, record in read_json_records(json_dir, connection):
                     insert_record(connection, record, relative)
+            counts = tuple(connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] for table in ("collection_runs", "snapshots"))
         for suffix in ("-wal", "-shm"):
             Path(str(database) + suffix).unlink(missing_ok=True)
         os.replace(temporary, database)
     finally:
         temporary.unlink(missing_ok=True)
-    return len(records), sum(len(list(entities(record))) for _, record in records)
+    return counts
 
 
 def verify(data_dir: Path) -> tuple[int, int]:
     database, json_dir = paths(data_dir)
-    records = load_json_records(json_dir)
     if not database.exists():
         raise ArchiveError(f"Database {database} does not exist; run rebuild to create it")
     with closing(connect_database(database)) as connection:
         db_runs = connection.execute("SELECT COUNT(*) FROM collection_runs").fetchone()[0]
         db_snapshots = connection.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0]
-        expected = {record["run_id"]: record["response_sha256"] for _, record in records}
+        expected: dict[str, str] = {}
+        expected_snapshots: dict[tuple[str, str, str], str] = {}
+        for _, record in read_json_records(json_dir, connection):
+            expected[record["run_id"]] = record["response_sha256"]
+            for entity_type, entity_id, _, payload in entities(record):
+                expected_snapshots[(record["run_id"], entity_type, entity_id)] = digest(payload)
         actual = dict(connection.execute("SELECT run_id, response_sha256 FROM collection_runs"))
         if actual != expected:
             raise ArchiveError("SQLite run IDs or response hashes do not match the JSON record set")
-        expected_snapshots = {
-            (record["run_id"], entity_type, entity_id): digest(payload)
-            for _, record in records
-            for entity_type, entity_id, _, payload in entities(record)
-        }
         actual_snapshots: dict[tuple[str, str, str], str] = {}
         for run_id, entity_type, entity_id, payload_json, payload_sha256 in connection.execute(
             "SELECT run_id, entity_type, entity_id, payload_json, payload_sha256 FROM snapshots"
