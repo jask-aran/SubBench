@@ -22,6 +22,9 @@ export function planPrice(name) {
   return Number.isFinite(monthly) ? { monthly, weekly: monthly / WEEKS_PER_MONTH } : null;
 }
 
+// A week's value over a month, in the same weeks that turn a monthly price into a weekly one.
+export const monthValue = (weeklyValue) => weeklyValue * WEEKS_PER_MONTH;
+
 // How many times its price a plan's measured weekly value is: 15 means a week of use would have cost 15 times the
 // week's share of the subscription at public API prices.
 export function valueMultiple(name, weeklyValue) {

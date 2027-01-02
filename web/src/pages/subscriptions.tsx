@@ -20,7 +20,7 @@ import { money, range, plural, shortDate, dayMonth, integer, escapeHTML } from "
 // @ts-ignore
 import { summaryCards, visibleEstimates, valueLines, mixByWindow } from "../lib/value.js";
 // @ts-ignore
-import { activePromotion, promotionOf, usualFiveHour, valueMultiple } from "../lib/plans.js";
+import { activePromotion, monthValue, promotionOf, usualFiveHour, valueMultiple } from "../lib/plans.js";
 // @ts-ignore
 import { points as metricPoints, matchModel, sourceOf, sourceDate } from "../lib/frontier.js";
 
@@ -250,7 +250,7 @@ function Subscriptions() {
           <For each={histories()}>{(item) =>
             <article class="sb-inset sb-plan" data-focus={focus() === item.plan.name ? "" : undefined} tabindex="0" {...point(item.plan.name)}>
               <header><h2><Swatch colour={item.plan.colour} />{item.plan.name}</h2><span>{plural(item.count, limit() === "weekly" ? "limit" : "day")} measured</span></header>
-              <p class="sb-plan-value">{money(item.last.value)}<Show when={item.change !== null}><span class="sb-badge" title={`From ${money(item.before!.value)}`}>{signed(item.change!)} since {dayMonth(item.before!.date)}</span></Show></p>
+              <p class="sb-plan-value"><span>{money(item.last.value)}<small>{limit() === "weekly" ? "/week" : "/5 hours"}</small></span><Show when={item.change !== null}><span class="sb-badge" title={`From ${money(item.before!.value)}`}>{signed(item.change!)} since {dayMonth(item.before!.date)}</span></Show></p>
               <p>{shortDate(item.last.date)}<Show when={item.last.promotion}>{(hit) => <>, {hit().promotion.name.toLowerCase()}</>}</Show></p>
               <dl>
                 <div><dt>Lowest, {dayMonth(item.low.date)}</dt><dd>{money(item.low.value)}</dd></div>
@@ -267,10 +267,16 @@ function Subscriptions() {
                 <article class="sb-inset sb-plan" data-focus={focus() === item.plan.name ? "" : undefined} tabindex="0" {...point(item.plan.name)}>
                   <header><h2><Swatch colour={item.plan.colour} />{item.plan.name}</h2>
                     <span>{item.plan.monthly ? `${money(weekPrice(item.plan)!)}/wk · $${item.plan.monthly}/mo` : "Scoped limit"}</span></header>
-                  <p class="sb-plan-value">{money(item.plan.value)}<Show when={item.plan.multiple}><span class="sb-badge">{times(item.plan.multiple!)}</span></Show></p>
-                  <p title={item.plan.adjusted ? "Measured during a promotion and divided by its factor" : "The median of recent weeks, without weeks in a promotion"}>API equivalent value per week<Show when={item.plan.machines}>{(n) => <> · {plural(n(), "account")}</>}</Show></p>
+                  <div class="sb-plan-values">
+                    <p class="sb-plan-value"><span>{money(item.plan.value)}<small>/week</small></span><Show when={item.plan.multiple}><span class="sb-badge">{times(item.plan.multiple!)}</span></Show></p>
+                    <div>
+                    <Show when={item.usualFiveHour || (item.fiveHour && fiveHourText(item.fiveHour) !== "—")}>
+                      <p class="sb-plan-other" title={item.usualFiveHour ? "Usual value, without the promotion" : fiveHourTitle(item.fiveHour)}>{item.usualFiveHour ? money(item.usualFiveHour) : fiveHourText(item.fiveHour)}<small>/5 hours</small></p></Show>
+                    <p class="sb-plan-other" title="The value per week × 52 ÷ 12">{money(monthValue(item.plan.value))}<small>/month</small></p>
+                    </div>
+                  </div>
+                  <p title={item.plan.adjusted ? "Measured during a promotion and divided by its factor" : "The median of recent weeks, without weeks in a promotion"}>API equivalent value<Show when={item.plan.machines}>{(n) => <> · {plural(n(), "account")}</>}</Show></p>
                   <dl>
-                    <div title={item.usualFiveHour ? "Usual value, without the promotion" : fiveHourTitle(item.fiveHour)}><dt>5 hours</dt><dd>{item.usualFiveHour ? money(item.usualFiveHour) : fiveHourText(item.fiveHour)}</dd></div>
                     <Show when={item.live}>{(live: any) =>
                       <div title={`${range(live())} · from the ${Math.round(live().covered_quota_percent ?? 0)}% of the limit measured so far`}><dt>This week, estimate</dt><dd>{money(live().estimate_usd)}</dd></div>}</Show>
                     <Show when={activePromotion(item.plan.provider)}>{(promotion) =>

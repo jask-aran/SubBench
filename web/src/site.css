@@ -100,10 +100,14 @@ svg.lucide { stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
 .sb-plan header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gap-control); color: var(--muted-foreground); font: var(--type-row); }
 .sb-plan h2 { display: flex; align-items: center; gap: var(--space-md); margin: 0; color: var(--foreground); font: var(--type-label); }
 .sb-plan p.sb-plan-value { display: flex; align-items: center; gap: var(--space-md); margin: var(--space-lg) 0 var(--space-sm); color: var(--foreground); font: var(--type-figure); }
+.sb-plan small { color: var(--muted-foreground); font: var(--type-row); }
+/* The value per week leads. The same value over other times stands quietly beside it. */
+.sb-plan-values, .sb-plan-values > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3xl); }
+.sb-plan p.sb-plan-other { font: var(--type-heading); }
 .sb-badge { padding: var(--space-2xs) var(--space-sm); border-radius: var(--radius-inset); background: var(--border); color: var(--foreground); font: var(--type-label); }
-/* A plan's other figures: each number over its name. */
+/* A plan's other figures: each name, then its number. */
 .sb-plan dl { display: flex; flex-wrap: wrap; gap: var(--space-md) var(--space-3xl); margin: var(--space-xl) 0 0; font: var(--type-row); }
-.sb-plan dl > div { display: flex; flex-direction: column-reverse; }
+.sb-plan dl > div { display: flex; align-items: baseline; gap: var(--space-md); }
 .sb-plan dt { display: inline-flex; align-items: center; gap: var(--space-sm); color: var(--muted-foreground); }
 .sb-plan dd { margin: 0; font: var(--weight-strong) var(--text-body)/var(--leading-row) var(--font-sans); }
 .sb-plan-promotion dd, .sb-plan-promotion a, .sb-plan-promotion .sb-badge { color: var(--warn); }
