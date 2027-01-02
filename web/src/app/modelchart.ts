@@ -63,10 +63,10 @@ export function option2d(o: {
   });
   const shapeOf = (r: Row) => shapes.get(r.group || r.key) ?? "circle";
   const namedRows: Row[] = o.labels ? groupAnnotations(
-    o.rows.filter((r) => (r.named || r.fit) && !r.dim),
+    // The best fit has a name of its own, drawn last.
+    o.rows.filter((r) => r.named && !r.dim && r.group !== o.rows.find((f) => f.fit)?.group),
     (r: Row) => r.group || r.key,
-    (a: Row, b: Row) => Number(!!a.fit) - Number(!!b.fit)
-      || Number(!!a.mine || !!a.pinned) - Number(!!b.mine || !!b.pinned)
+    (a: Row, b: Row) => Number(!!a.mine || !!a.pinned) - Number(!!b.mine || !!b.pinned)
       || Number(!!a.best) - Number(!!b.best) || b.v[1] - a.v[1],
   ) : [];
   const labelKeys = new Set(namedRows.map((r: Row) => r.key));
@@ -79,7 +79,7 @@ export function option2d(o: {
       if (g.length < 2) continue;
       g.sort((a, b) => a.v[0] - b.v[0]);
       series.push({ type: "line", silent: true, symbol: "none", z: 1, data: g.map((r) => [r.v[0], r.v[1]]),
-        lineStyle: { color: alpha(modelColour(g[0]), 0.62), width: 1.8 }, animation: false });
+        lineStyle: { color: alpha(modelColour(g[0]), 0.38), width: 1.6 }, animation: false });
     }
   }
   // The staircase of best trade-offs: below and right of it is paying for nothing.
@@ -115,8 +115,8 @@ export function option2d(o: {
   series.push({ type: "scatter", z: 4, data: o.rows.filter((r) => r.best).map(point), emphasis: { scale: 1.5 }, ...labelled });
   // Rings: the person's own models, and pinned ones.
   const ringed = o.rows.filter((r) => (r.mine || r.pinned) && !r.dim && !r.fit);
-  if (ringed.length) series.push({ type: "scatter", z: 5, silent: true, symbol: "circle", symbolSize: 21,
-    data: ringed.map((r) => [r.v[0], r.v[1]]), itemStyle: { color: "rgba(0,0,0,0)", borderColor: p.ink, borderWidth: 1.6, opacity: 0.95 } });
+  if (ringed.length) series.push({ type: "scatter", z: 5, silent: true, symbol: "circle", symbolSize: 19,
+    data: ringed.map((r) => [r.v[0], r.v[1]]), itemStyle: { color: "rgba(0,0,0,0)", borderColor: p.ink, borderWidth: 1.3, opacity: 0.7 } });
   if (o.trend) series.push({ type: "line", silent: true, symbol: "none", z: 2, animation: false, data: o.trend.points,
     lineStyle: { color: alpha(p.ink, 0.5), width: 1.4, type: [6, 4] },
     endLabel: { show: true, formatter: o.trend.label, color: p.text, fontFamily: p.sans, fontSize: TEXT.tick, distance: 6 } });
@@ -261,10 +261,10 @@ export function option3d(o: {
     backgroundColor: "transparent", textStyle: { fontFamily: p.sans }, tooltip: tooltip(p),
     xAxis3D: axis(ax), yAxis3D: axis(ay), zAxis3D: axis(az),
     grid3D: {
-      boxWidth: 125, boxDepth: 125, boxHeight: 85, top: -70,
+      boxWidth: 125, boxDepth: 125, boxHeight: 85, top: 0,
       environment: "none", light: { main: { intensity: 1.1 }, ambient: { intensity: 0.4 } },
       axisPointer: { show: true, lineStyle: { color: alpha(p.ink, 0.5) } },
-      viewControl: { projection: "perspective", alpha: view.alpha, beta: view.beta, distance: Math.round(205 * fit), minDistance: 110, maxDistance: 520,
+      viewControl: { projection: "perspective", alpha: view.alpha, beta: view.beta, distance: Math.round(230 * fit), minDistance: 110, maxDistance: 520,
         // No inertia: the box turns exactly as far as the pointer moves and stops when it stops.
         damping: 0, rotateSensitivity: 1, zoomSensitivity: 1, panSensitivity: 1, animation: true, animationDurationUpdate: 650 },
       axisLine: { lineStyle: { color: alpha(p.ink, 0.25) } },

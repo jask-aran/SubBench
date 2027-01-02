@@ -20,7 +20,8 @@ Changes from upstream, kept as small as possible so a re-copy is a plain diff:
 - `ui/styles/nav.css`, `ui/styles/popover.css`: a current row's icon keeps its stroke; its
   weight and colour already say that it is current.
 - `ui/controls.tsx`, `ui/styles/controls.css`: `Input` takes `size="sm"`, and a small
-  `Segmented` is as tall as the other small controls.
+  `Segmented` is as tall as the other small controls. A `Segmented` whose value is none of its
+  options shows no thumb.
 - `ui/styles/nav.css`: the wordmark's font face points at `ui/fonts/druk-wide-web-super.woff2`
   (Druk Wide Super, copied from `conduit-web/src/client/assets/fonts/`). Druk is a commercial
   typeface: this copy is only as licensed as Conduit's.

@@ -1,8 +1,8 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show, type JSX } from "solid-js";
 import { Site, mount } from "../app/shell";
-import { Skeleton } from "../app/bits";
+import { Legend, Skeleton } from "../app/bits";
 import { Picker, ToggleMenu, type PickGroup } from "../app/picker";
-import { ArrowLeftRightIcon, XIcon, GripVerticalIcon } from "lucide-solid";
+import { ArrowLeftRightIcon, XIcon, GripVerticalIcon, SquareCheckIcon, SquareIcon } from "lucide-solid";
 import { Figure, ShareMenu, Tools, type Shared } from "../app/figure";
 import { hoverHTML, RESOURCE_FORMAT } from "../app/charts";
 import { EChart, type ChartApi } from "../app/echart";
@@ -295,7 +295,7 @@ function Models() {
       if (d) return option3d({ size, rows: d.rows, lines: d.lines, surface: d.surface, labels: labels(), selected: selected(), view: "iso",
         axes: [{ title: "Tasks / week", log: true, unit: "integer", higherBetter: true }, { title: "Plan price / week", log: false, unit: "currency", higherBetter: false }, axisMeta("score")] });
     }
-    if (view() === "plans") return optionPlans({ plans: planSeries(), score: axisMeta("score"), labels: labels(), size, basis: perDollar() ? "dollar" : "week", zoom: true });
+    if (view() === "plans") return optionPlans({ plans: planSeries(), score: axisMeta("score"), labels: labels() && size.width > 640, size, basis: perDollar() ? "dollar" : "week", zoom: true });
     const r = rows();
     if (flat()) {
       const [x, y, z] = axes();
@@ -347,22 +347,22 @@ function Models() {
   });
   const tokens = () => own().includes("output_tokens") ? "res:output_tokens" : own().includes("total_tokens") ? "res:total_tokens" : own().includes("steps") ? "res:steps" : null;
   const questions = createMemo<Question[]>(() => ([
-    { id: "money", title: "Best score for the money", read: "Up is a better score, left is cheaper per task. The line joins the models nothing beats on both.",
+    { id: "money", title: "Cost", read: "Up is a better score, left is cheaper per task. The line joins the models nothing beats on both.",
       x: "res:cost", y: "score", needs: ["cost"] },
-    { id: "plans", title: "What each plan gets done", read: "Tasks one weekly limit pays for, at public API prices. Each line is a plan's best trade-offs.",
+    { id: "plans", title: "Tasks per week", read: "Tasks one weekly limit pays for, at public API prices. Each line is a plan's best trade-offs.",
       view: "plans", basis: "week", plans: true, needs: ["cost"] },
-    { id: "dollar", title: "Most work per dollar", read: "Typical (median) tasks per week for each dollar of the plan's price over recent completed weeks, so a temporary promotion does not skew the comparison.",
+    { id: "dollar", title: "Tasks per dollar", read: "Typical (median) tasks per week for each dollar of the plan's price over recent completed weeks, so a temporary promotion does not skew the comparison.",
       view: "plans", basis: "dollar", plans: true, needs: ["cost"] },
-    { id: "fast", title: "Smart and fast", read: "Up is a better score, left is quicker per task.", x: "res:time", y: "score", needs: ["time"] },
-    ...(tokens() ? [{ id: "tokens", title: tokens() === "res:steps" ? "Fewest steps" : "Token appetite",
+    { id: "fast", title: "Time", read: "Up is a better score, left is quicker per task.", x: "res:time", y: "score", needs: ["time"] },
+    ...(tokens() ? [{ id: "tokens", title: tokens() === "res:steps" ? "Steps" : "Tokens",
       read: "Up is a better score, left uses fewer tokens per task.", x: tokens()!, y: "score" }] : []),
-    ...(otherLens() ? [{ id: "agree", title: "Do two benchmarks agree?",
+    ...(otherLens() ? [{ id: "agree", title: "Benchmarks",
       read: `Each point is a model on both. Points off the diagonal trend do better on one benchmark than the other.`, x: `lens:${otherLens()}`, y: "score" }] : []),
-    { id: "surface", title: "Cost, time and score", read: "The surface is the best score you can get within a cost and a time budget. Drag to turn it.",
+    { id: "surface", title: "3D", read: "The surface is the best score you can get within a cost and a time budget. Drag to turn it.",
       x: "res:cost", y: "score", z: "res:time", orbit: true, surface: true, needs: ["cost", "time"] },
   ] as Question[]).filter((q) => (!q.needs || q.needs.every((r) => own().includes(r))) && (!q.plans || plans().length > 0)));
   const asked = createMemo(() => questions().find((q) => (q.view ?? "chart") === view() && (q.view === "plans"
-    ? q.basis === basis()
+    ? q.basis === (basis() === "price" ? "week" : basis())
     : q.x === xAxis() && q.y === yAxis() && (q.z ?? NONE) === zAxis() && (!q.z || orbit() === !!q.orbit))) ?? null);
   const ask = (q: Question) => {
     setView(q.view ?? "chart");
@@ -375,9 +375,9 @@ function Models() {
   };
   // ---- your limits: what you will pay, wait and accept, on any chart
   const LIMITS = createMemo(() => [
-    ...(own().includes("cost") ? [{ key: "res:cost", label: priceBasis() === "plan" ? "Your plan cost / task" : "Cost per task", floor: false }] : []),
-    ...(own().includes("time") ? [{ key: "res:time", label: "Time per task", floor: false }] : []),
-    { key: "score", label: meta()?.short_label || meta()?.label || "Score", floor: true },
+    ...(own().includes("cost") ? [{ key: "res:cost", label: priceBasis() === "plan" ? "Max cost on your plan" : "Max cost per task", floor: false }] : []),
+    ...(own().includes("time") ? [{ key: "res:time", label: "Max time per task", floor: false }] : []),
+    { key: "score", label: `Min ${meta()?.short_label || meta()?.label || "score"}`, floor: true },
   ]);
   // Declarations, not arrow constants: the 3D budget box above reads them before this point in the body.
   function limitRange(key: string): [number, number] {
@@ -413,7 +413,7 @@ function Models() {
   const fmtLimit = (key: string, v: number) => key === "score" ? fmtScore(v, meta()?.format) : (RESOURCE_FORMAT[RESOURCES[key.slice(4)]?.unit] ?? String)(v);
 
   // ---- the measures: every one a reader can place, and how many models it shares with what is plotted
-  const placedAs = (a: string) => view() === "plans" ? (a === "score" ? "Up" : isPlanAxis(a) ? "Across" : null) : a === yAxis() ? "Up" : a === xAxis() ? "Across" : a && a === zAxis() ? (orbit() ? "Depth" : "Colour") : null;
+  const placedAs = (a: string) => view() === "plans" ? (a === "score" ? "Y" : isPlanAxis(a) ? "X" : null) : a === yAxis() ? "Y" : a === xAxis() ? "X" : a && a === zAxis() ? "Z" : null;
   const shared = (a: string) => {
     const others = [xAxis(), yAxis()].filter((o) => o !== a);
     let n = 0;
@@ -429,9 +429,9 @@ function Models() {
     // Dropping a measure where it already sits elsewhere moves it, and the measure it displaces takes its old place.
     const from = placedAs(a);
     const current = slot === "x" ? xAxis() : slot === "y" ? yAxis() : zAxis();
-    if (from === "Up" && slot !== "y") setY(current || "score");
-    if (from === "Across" && slot !== "x") setX(current || "res:cost");
-    if ((from === "Depth" || from === "Colour") && slot !== "z") setZ(current && current !== a ? current : NONE);
+    if (from === "Y" && slot !== "y") setY(current || "score");
+    if (from === "X" && slot !== "x") setX(current || "res:cost");
+    if (from === "Z" && slot !== "z") setZ(current && current !== a ? current : NONE);
     // A new third measure starts as colour: a flat chart reads at a glance, and depth is one click away.
     if (slot === "z" && !zAxis()) setOrbit(false);
     (slot === "x" ? setX : slot === "y" ? setY : setZ)(a);
@@ -479,13 +479,18 @@ function Models() {
       </button>
       <Show when={placing() === item.value}>
         <div class="sb-measure-put" role="group" aria-label={`Put ${item.label}`}>
-          <button type="button" onClick={() => place("y", item.value)}>Up</button>
-          <button type="button" onClick={() => place("x", item.value)}>Across</button>
-          <button type="button" onClick={() => place("z", item.value)}>Third</button>
+          <button type="button" onClick={() => place("y", item.value)}>Y</button>
+          <button type="button" onClick={() => place("x", item.value)}>X</button>
+          <button type="button" onClick={() => place("z", item.value)}>Z</button>
         </div>
       </Show>
     </li>;
   };
+  // The same measures in the pickers, each with how many models it shares with the chart.
+  const pickGroups = createMemo<PickGroup[]>(() => axisGroups().map((g) => ({ ...g, items: g.items.map((item) => ({ ...item, meta: String(shared(item.value)) })) })));
+  // The Measures pane, to compose by dragging. The pickers do the same, so it is shut until asked for.
+  const [pane, setPane] = createSignal((() => { try { return localStorage.getItem("sb-measures") === "open"; } catch { return false; } })());
+  const togglePane = () => { const next = !pane(); setPane(next); try { localStorage.setItem("sb-measures", next ? "open" : "shut"); } catch { /* not remembered */ } };
   const planColour = (value: string) => plans().find((plan) => `sub:${plan.name}` === value)?.colour;
   const slot = (props: { name: string; slot: "x" | "y" | "z"; children: JSX.Element }) =>
     <span class="sb-shelf" data-slot={props.slot} data-dragging={dragging() ? "" : undefined} {...dropOn(props.slot)}>
@@ -504,74 +509,69 @@ function Models() {
     ...(turned() ? { picture: (size, scale) => chartApi()!.picture(size, scale) } : {}) });
 
   return <Site page="models" fill>
-    <nav class="sb-questions" aria-label="Questions">
-      <For each={questions()}>{(q) =>
-        <button type="button" class="sb-chip" aria-pressed={asked()?.id === q.id} title={q.read} onClick={() => ask(q)}>{q.title}</button>}</For>
-    </nav>
+    <Tools label="View" end={<>
+      <div class="sb-find"><Input size="sm" type="search" placeholder="Find a model" aria-label="Find a model" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} /></div>
+      <ToggleMenu label="Filter" count={hidden().size || onPlans() ? `${hidden().size ? `${families().length - hidden().size}/${families().length}` : "all"}${onPlans() ? " · my plans" : ""}` : undefined}
+        rows={[
+          ...(plans().length && view() === "chart" ? [{ label: "Only models on my plans", on: onPlans(), toggle: () => setOnPlans(!onPlans()) }] : []),
+          ...families().map((f) => ({ label: f.name, on: !hidden().has(f.name), toggle: () => toggle(f.name), meta: String(f.count), swatch: f.colour })),
+        ]}
+        actions={<div class="sb-chips">
+          <button type="button" class="sb-chip" onClick={() => setHidden(new Set<string>())}>All</button>
+          <button type="button" class="sb-chip" onClick={() => setHidden(new Set<string>(families().map((f) => f.name)))}>None</button>
+        </div>} />
+      <ToggleMenu label="Display" rows={[
+        { label: "Model names", on: labels(), toggle: () => setLabels(!labels()) },
+        { label: "Log scale", on: log(), toggle: () => setLog(!log()) },
+        ...(mode() === "model" && !is3d() ? [{ label: "Join reasoning tiers", on: tiers(), toggle: () => setTiers(!tiers()) }] : []),
+        { label: "Best trade-offs only", on: bestOnly(), toggle: () => setBestOnly(!bestOnly()) },
+        ...(surfaceAxes() && orbit() ? [{ label: "Surface", on: surface(), toggle: () => setSurface(!surface()) }] : []),
+        { label: "Measures pane", on: pane(), toggle: togglePane },
+      ]} />
+      <ShareMenu shared={shareable} /></>}>
+      <div class="sb-tabs"><Segmented label="View" size="sm" value={asked()?.id ?? ""} onChange={(id) => { const q = questions().find((x) => x.id === id); if (q) ask(q); }}
+        options={questions().map((q) => ({ value: q.id, label: q.title }))} /></div>
+    </Tools>
+    <Tools label="Axes" end={<Segmented label="Entities" size="sm" value={mode()} onChange={(v) => { setMode(v); setHidden(new Set<string>()); setPinned(new Set<string>()); }}
+      options={[{ value: "model", label: "Models" }, { value: "agent", label: "Agents" }]} />}>
+      <span class="sb-shelf"><b>Benchmark</b><Picker value={lens()} groups={lensGroups()} onChoose={choose(setLens)} placeholder="Find a benchmark" title="Benchmark" width="xl" /></span>
+      <Show when={view() === "chart"} fallback={<Show when={basis() !== "dollar"}>
+        <button type="button" class="sb-chip" aria-pressed={basis() === "price"} onClick={() => setBasis(basis() === "price" ? "week" : "price")}>
+          <Show when={basis() === "price"} fallback={<SquareIcon />}><SquareCheckIcon /></Show>Plan price, 3D</button></Show>}>
+        {slot({ name: "Y", slot: "y", children:
+          <Picker value={yAxis()} groups={pickGroups()} onChoose={(v) => place("y", v)} placeholder="Find a measure" title="Y axis" /> })}
+        <button type="button" class="sb-icon-button" aria-label="Swap Y and X" title="Swap Y and X" onClick={swap}><ArrowLeftRightIcon /></button>
+        {slot({ name: "X", slot: "x", children:
+          <Picker value={xAxis()} groups={pickGroups()} onChoose={(v) => place("x", v)} placeholder="Find a measure" title="X axis" /> })}
+        <Show when={axes().includes("res:cost") && plans().length}>
+          <Segmented label="Cost basis" size="sm" value={priceBasis()} onChange={(v) => { setPriceBasis(v); setLimitAt({}); }}
+            options={[{ value: "api", label: "API price" }, { value: "plan", label: "On your plan" }]} />
+        </Show>
+        {slot({ name: "Z", slot: "z", children: <>
+          <Picker value={zAxis()} groups={pickGroups()} onChoose={(v) => place("z", v)} placeholder="Find a measure" empty="None" title="Z axis" />
+          <Show when={zAxis()}>
+            <Segmented label="Z as" size="sm" value={orbit() ? "orbit" : "flat"} onChange={(v) => setOrbit(v === "orbit")}
+              options={[{ value: "flat", label: "Colour" }, { value: "orbit", label: "3D" }]} />
+            <button type="button" class="sb-icon-button" aria-label="Remove Z" title="Remove Z" onClick={() => setZ(NONE)}><XIcon /></button>
+          </Show></> })}
+      </Show>
+    </Tools>
 
-    <div class="sb-workbench">
-      <aside class="sb-measures" aria-label="Measures">
-        <div class="sb-measures-head">
-            <Segmented label="Entities" size="sm" value={mode()} onChange={(v) => { setMode(v); setHidden(new Set<string>()); setPinned(new Set<string>()); }}
-            options={[{ value: "model", label: "Models" }, { value: "agent", label: "Agents" }]} />
-            <ToggleMenu label="Filter" count={hidden().size || onPlans() ? `${hidden().size ? `${families().length - hidden().size}/${families().length}` : "all"}${onPlans() ? " · my plans" : ""}` : undefined}
-            rows={[
-              ...(plans().length && view() === "chart" ? [{ label: "Only models on my plans", on: onPlans(), toggle: () => setOnPlans(!onPlans()) }] : []),
-              ...families().map((f) => ({ label: f.name, on: !hidden().has(f.name), toggle: () => toggle(f.name), meta: String(f.count), swatch: f.colour })),
-            ]}
-            actions={<div class="sb-chips">
-              <button type="button" class="sb-chip" onClick={() => setHidden(new Set<string>())}>All</button>
-              <button type="button" class="sb-chip" onClick={() => setHidden(new Set<string>(families().map((f) => f.name)))}>None</button>
-            </div>} />
-        </div>
-        <Picker lead value={lens()} groups={lensGroups()} onChoose={choose(setLens)} placeholder="Find a benchmark or index" title="Benchmark" width="xl" />
-        <p class="sb-measures-hint">Drag a measure onto the chart, or click it.</p>
-        <For each={axisGroups()}>{(group) =>
-          <section class="sb-measure-group">
-            <h3>{group.title}</h3>
-            <ul><For each={group.items}>{(item) => measureRow(item, planColour(item.value))}</For></ul>
-          </section>}</For>
-      </aside>
+    <div class="sb-workbench" data-pane={pane() ? "" : undefined}>
+      <Show when={pane()}>
+        <aside class="sb-measures" aria-label="Measures">
+          <For each={axisGroups()}>{(group) =>
+            <section class="sb-measure-group">
+              <h3>{group.title}</h3>
+              <ul><For each={group.items}>{(item) => measureRow(item, planColour(item.value))}</For></ul>
+            </section>}</For>
+        </aside>
+      </Show>
 
       <section class="sb-workbench-main" aria-label="Chart">
-        <Tools label="Chart" end={<>
-          <div class="sb-find"><Input size="sm" type="search" placeholder="Find a model" aria-label="Find a model" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} /></div>
-          <ToggleMenu label="Display" rows={[
-            { label: "Names", on: labels(), toggle: () => setLabels(!labels()) },
-            { label: "Log scale", on: log(), toggle: () => setLog(!log()) },
-            ...(mode() === "model" && !is3d() ? [{ label: "Reasoning tiers joined", on: tiers(), toggle: () => setTiers(!tiers()) }] : []),
-            { label: "Best trade-offs only", on: bestOnly(), toggle: () => setBestOnly(!bestOnly()) },
-            ...(surfaceAxes() && orbit() ? [{ label: "Best-within-budget surface", on: surface(), toggle: () => setSurface(!surface()) }] : []),
-          ]} />
-          <ShareMenu shared={shareable} /></>}>
-          <Show when={view() === "chart"} fallback={<div class="sb-sentence">
-            <span>{meta()?.label} against tasks per</span>
-            <Segmented label="Basis" size="sm" value={basis()} onChange={(v) => setBasis(v as any)}
-              options={[{ value: "week", label: "week" }, { value: "dollar", label: "dollar" }, { value: "price", label: "week × price, 3D" }]} />
-          </div>}>
-            {slot({ name: "Up", slot: "y", children:
-              <Picker value={yAxis()} groups={axisGroups()} onChoose={(v) => place("y", v)} placeholder="Find a measure" title="Up the chart" /> })}
-            <button type="button" class="sb-icon-button" aria-label="Swap Up and Across" title="Swap Up and Across" onClick={swap}><ArrowLeftRightIcon /></button>
-            {slot({ name: "Across", slot: "x", children:
-              <Picker value={xAxis()} groups={axisGroups()} onChoose={(v) => place("x", v)} placeholder="Find a measure" title="Across the chart" /> })}
-            {slot({ name: zAxis() ? (orbit() ? "Depth" : "Colour") : "Third", slot: "z", children: <>
-              <Picker value={zAxis()} groups={axisGroups()} onChoose={(v) => place("z", v)} placeholder="Find a measure" empty="Drop a measure" title="A third measure" />
-              <Show when={zAxis()}>
-                <Segmented label="Third measure as" size="sm" value={orbit() ? "orbit" : "flat"} onChange={(v) => setOrbit(v === "orbit")}
-                  options={[{ value: "flat", label: "colour" }, { value: "orbit", label: "depth" }]} />
-                <button type="button" class="sb-icon-button" aria-label="Remove the third measure" title="Remove the third measure" onClick={() => setZ(NONE)}><XIcon /></button>
-              </Show></> })}
-          </Show>
-          <Show when={view() === "chart" && plans().length && own().includes("cost")}>
-            <Segmented label="Cost basis" size="sm" value={priceBasis()} onChange={(v) => { setPriceBasis(v); setLimitAt({}); }}
-              options={[{ value: "api", label: "API cost" }, { value: "plan", label: "Your plans" }]} />
-          </Show>
-        </Tools>
-
-        <Figure title={figureTitle()} note={figureNote()} source={figureSource()} legend={<Show when={view() === "chart"}><div class="sb-legend">
+        <Figure title={figureTitle()} note={figureNote()} source={figureSource()} legend={<Show when={view() === "chart"} fallback={<div class="sb-narrow"><Legend items={planSeries().map((s) => ({ label: s.name, colour: s.colour, kind: "dot" as const }))} /></div>}><div class="sb-legend">
           <span><i data-best="" />Best trade-off</span>
-          <Show when={me()?.mine.size}><span><i data-ring="" />In your usage</span></Show>
-          <span>{is3d() && orbit() ? "Drag to turn, scroll to zoom" : "Scroll to zoom, drag to pan"}</span></div></Show>}>
+          <Show when={me()?.mine.size}><span><i data-ring="" />In your usage</span></Show></div></Show>}>
         <div class="sb-figure-chart fill">
           <Show when={index()} fallback={<Skeleton />}>
             <Show when={view() === "plans" ? planSeries().length > 0 : items().length >= 2} fallback={<div class="sb-chart-empty">
@@ -582,33 +582,32 @@ function Models() {
           <Show when={(is3d() && orbit() && view() === "chart") || (view() === "plans" && basis() === "price")}>
             <div class="sb-camera" role="group" aria-label="Turn the chart">
               <For each={[["iso", "Angle"], ["front", "Front"], ["side", "Side"], ["top", "Top"]] as const}>{([v, name]) =>
-                <button type="button" onClick={() => chartApi()?.snap({ ...VIEWS3D[v], distance: 205 })}>{name}</button>}</For>
+                <button type="button" onClick={() => chartApi()?.snap({ ...VIEWS3D[v], distance: 230 })}>{name}</button>}</For>
             </div>
           </Show>
           <Show when={dragging()}>
             <div class="sb-dropzones">
-              <div class="sb-dropzone" data-zone="y" {...dropOn("y")}>Up</div>
-              <div class="sb-dropzone" data-zone="x" {...dropOn("x")}>Across</div>
-              <div class="sb-dropzone" data-zone="z" {...dropOn("z")}>Third · colour or depth</div>
+              <div class="sb-dropzone" data-zone="y" {...dropOn("y")}>Y</div>
+              <div class="sb-dropzone" data-zone="x" {...dropOn("x")}>X</div>
+              <div class="sb-dropzone" data-zone="z" {...dropOn("z")}>Z</div>
             </div>
           </Show>
         </div>
         </Figure>
 
         <Show when={view() === "chart"}>
-          <div class="sb-your-limits" aria-label="Your limits">
-            <span class="sb-your-limits-name">Your limits</span>
+          <div class="sb-your-limits" aria-label="Limits">
             <For each={LIMITS()}>{(l) => {
               const value = () => limitValue(l.key);
               const pos = () => limitAt()[l.key] ?? (l.floor ? 0 : 1000);
               return <label class="sb-your-limit" data-set={value() !== null ? "" : undefined}>
-                <span>{l.label} {l.floor ? "≥" : "≤"} <b>{value() === null ? "any" : fmtLimit(l.key, value()!)}</b></span>
-                <input type="range" min="0" max="1000" value={pos()} aria-label={`${l.label} limit`}
+                <span>{l.label}<b>{value() === null ? "Any" : fmtLimit(l.key, value()!)}</b></span>
+                <input type="range" min="0" max="1000" value={pos()} style={{ "--at": `${pos() / 10}%` }} aria-label={l.label}
                   onInput={(e) => setLimitAt({ ...limitAt(), [l.key]: Number(e.currentTarget.value) })} />
               </label>;
             }}</For>
             <div class="sb-fit">
-              <Show when={limited()} fallback={<span class="muted">Set what you will pay, wait and accept. The best model inside is ringed.</span>}>
+              <Show when={limited()}>
                 <Show when={fit()} fallback={<span>Nothing fits these limits.</span>}>{(row) =>
                   <span>Best fit <b>{label(row().p)}</b> <span class="muted">
                     {[own().includes("cost") && Number.isFinite(row().p.observation.resources?.cost) ? price(row().p.observation.resources.cost) : null,
@@ -621,13 +620,6 @@ function Models() {
                   <button type="button" class="sb-chip" title="Unpin" onClick={() => pin(row.p.entity.id)}><Swatch colour={familyColor(row.p.entity.family)} />{label(row.p)} · {fmtList(row)}</button>}</For></span>
               </Show>
             </div>
-          </div>
-        </Show>
-        <Show when={view() === "plans"}>
-          <div class="sb-your-limits">
-            <For each={plans()}>{(plan) =>
-              <span class="sb-plan-key"><Swatch colour={plan.colour} />{plan.name}<span class="muted">
-                {plan.monthly ? ` $${plan.monthly}/mo · ${plan.multiple?.toFixed(1)}× its price` : ` $${Math.round(plan.value).toLocaleString()} of API value a week`}</span></span>}</For>
           </div>
         </Show>
       </section>
