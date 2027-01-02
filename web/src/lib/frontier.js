@@ -1,4 +1,4 @@
-// Benchmark-frontier logic over the LLM-Pareto bundle (data/frontier.json). Pure: no DOM,
+// Benchmark-frontier logic over the bundle that scrapers/ builds (data/frontier.json). Pure: no DOM,
 // so it is tested directly under Node.
 
 export const RESOURCES = {

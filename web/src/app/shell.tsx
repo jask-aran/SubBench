@@ -1,7 +1,8 @@
 import { createSignal, For, onMount, Show, type JSX } from "solid-js";
 import { render } from "solid-js/web";
-import { WalletIcon, ChartScatterIcon, MenuIcon, XIcon, PanelLeftCloseIcon, PanelLeftOpenIcon } from "lucide-solid";
+import { WalletIcon, ChartScatterIcon, MenuIcon, XIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, CopyIcon, CheckIcon } from "lucide-solid";
 import { NavPane, NavBrand, NavGroup, NavRow, NavRail, NavRailSection, RailButton } from "../conduit/ui/nav";
+import { Button } from "../conduit/ui/controls";
 import { Header, HeaderButton, HeaderNote } from "../conduit/ui/header";
 import { health, healthState, refreshHealth, poll } from "./data";
 // @ts-ignore
@@ -14,6 +15,29 @@ const PAGES: Array<{ key: PageKey; href: string; label: string; icon: () => JSX.
   { key: "subscriptions", href: "/", label: "Subscriptions", icon: () => <WalletIcon /> },
   { key: "models", href: "/models/", label: "Models", icon: () => <ChartScatterIcon /> },
 ];
+
+const REPO = "https://github.com/jask-aran/SubBench";
+const INSTALL = `curl -fsSL ${REPO}/releases/latest/download/install.sh | sh`;
+
+/** GitHub's mark. Lucide has no brand icons. */
+const GitHubIcon = () => <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z" /></svg>;
+
+/** Asks a visitor to add their own plan to the figures: the install command, and what it shares. */
+function Invite() {
+  const [state, setState] = createSignal<"" | "copied" | "failed">("");
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(INSTALL); setState("copied"); } catch { setState("failed"); }
+    setTimeout(() => setState(""), 2000);
+  };
+  return <section class="sb-invite" aria-label="Add your plan">
+    <h2>Add your plan</h2>
+    <p>Measure your Claude or ChatGPT plan. Shares weekly totals, never prompts or code.</p>
+    <Button size="sm" variant="secondary" title={INSTALL} onClick={copy}>
+      {state() === "copied" ? <CheckIcon /> : <CopyIcon />}<span role="status">{state() === "copied" ? "Paste in a terminal" : state() === "failed" ? "Could not copy" : "Copy install command"}</span>
+    </Button>
+    <a href={`${REPO}#add-yours`}>Linux, macOS or WSL</a>
+  </section>;
+}
 
 const go = (href: string) => (event: MouseEvent) => {
   if (event.metaKey || event.ctrlKey || event.button === 1) window.open(href, "_blank");
@@ -39,6 +63,7 @@ export function Site(props: { page: PageKey; actions?: JSX.Element; fill?: boole
         icon={folded() ? <PanelLeftOpenIcon /> : <PanelLeftCloseIcon />} onClick={() => fold(!folded())} />}>
         <HeaderButton label="Close menu" icon={<XIcon />} onClick={() => setDrawer("shut")} /></Show></>}
       foot={<>
+        <Invite />
         <div class="sb-nav-status" data-state={status().state}>
           <span class="sb-dot" />
           <span>{status().state === "live" ? `Updated ${ago(health()?.last_report_at)}` : status().label}</span>
@@ -47,14 +72,15 @@ export function Site(props: { page: PageKey; actions?: JSX.Element; fill?: boole
       <NavRail label="Pages">
         <NavRailSection>
           <For each={PAGES}>{(page) => <RailButton aria-label={page.label} title={page.label} current={page.key === props.page} onClick={go(page.href)}>{page.icon()}</RailButton>}</For>
+          <RailButton aria-label="GitHub" title="GitHub" onClick={go(REPO)}><GitHubIcon /></RailButton>
         </NavRailSection>
       </NavRail>
       <NavGroup label="Pages">
         <For each={PAGES}>{(page) =>
           <NavRow icon={page.icon()} current={page.key === props.page} onClick={go(page.href)}>{page.label}</NavRow>}</For>
+        <NavRow icon={<GitHubIcon />} onClick={go(REPO)}>GitHub</NavRow>
       </NavGroup>
       <NavGroup label="Sources">
-        <NavRow onClick={go("https://github.com/jask-aran/SubBench")}>SubBench collector</NavRow>
         <NavRow onClick={go("https://artificialanalysis.ai")}>Artificial Analysis</NavRow>
         <NavRow onClick={go("https://deepswe.datacurve.ai")}>DeepSWE</NavRow>
         <NavRow onClick={go("https://cognition.com/frontiercode")}>FrontierCode</NavRow>

@@ -29,7 +29,7 @@ jobs:
       run:
         # An explicit bash adds pipefail, so a failed --check is not hidden by `| tee`.
         shell: bash
-        working-directory: LLM-Pareto
+        working-directory: scrapers
     env:
       CLOUDFLARE_ACCOUNT_ID: 2158dea73d15111ed8386b254f69dbb2
       # One line for each source that did not refresh.
@@ -69,11 +69,11 @@ jobs:
         id: commit
         working-directory: .
         run: |
-          rm -f LLM-Pareto/check.json
-          git add LLM-Pareto/leaderboard.json LLM-Pareto/frontiercode-data.json LLM-Pareto/codebench-data.json \
-                  LLM-Pareto/frontier-data.json web/public/data/frontier.json
-          # LLM-Pareto/data is ignored for local runs; its JSON records are tracked, so force them.
-          git add -f LLM-Pareto/data/json
+          rm -f scrapers/check.json
+          git add scrapers/leaderboard.json scrapers/frontiercode-data.json scrapers/codebench-data.json \
+                  scrapers/frontier-data.json web/public/data/frontier.json
+          # scrapers/data is ignored for local runs; its JSON records are tracked, so force them.
+          git add -f scrapers/data/json
           if git diff --cached --quiet; then
             echo "No changes"
             exit 0

@@ -13,7 +13,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
       - run: uv run --locked --with pytest pytest -q --tb=short tests
-        working-directory: LLM-Pareto
+        working-directory: scrapers
 
   # The Worker and the site's display rules are JavaScript. Their tests need no browser and
   # no dependencies, so they run before `npm ci`. The site itself

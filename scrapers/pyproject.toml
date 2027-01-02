@@ -1,7 +1,7 @@
 [project]
-name = "llm-pareto"
+name = "scrapers"
 version = "0.1.0"
-description = "AI model efficiency explorer"
+description = "Collects the public benchmarks that the site charts"
 requires-python = ">=3.11"
 dependencies = [
     "argcomplete>=3.7.0",

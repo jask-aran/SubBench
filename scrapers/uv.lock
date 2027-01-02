@@ -12,7 +12,7 @@ wheels = [
 ]
 
 [[package]]
-name = "llm-pareto"
+name = "scrapers"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

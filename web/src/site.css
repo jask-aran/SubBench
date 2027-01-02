@@ -47,6 +47,12 @@ svg.lucide { stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
 }
 .sb-scroll { min-height: 0; flex: 1; overflow-y: auto; scrollbar-color: color-mix(in oklch, var(--muted-foreground), transparent 60%) transparent; scrollbar-width: thin; }
 .sb-content { width: 100%; padding: var(--gap-page); }
+.sb-invite { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-sm); margin-bottom: var(--space-md); padding: var(--space-md); border-radius: var(--radius-control); background: var(--card); color: var(--muted-foreground); font: var(--type-row); }
+.sb-invite h2 { margin: 0; color: var(--foreground); font: inherit; font-weight: var(--weight-strong); }
+.sb-invite p { margin: 0; text-wrap: pretty; }
+.sb-invite a { color: inherit; text-decoration: underline; text-underline-offset: 0.2em; }
+.sb-invite a:hover { color: var(--foreground); }
+.ui-nav-pane[data-folded] .sb-invite { display: none; }
 .sb-nav-status { display: flex; align-items: center; gap: var(--space-md); padding: var(--space-xs) var(--space-md); color: var(--muted-foreground); font: var(--type-row); }
 .sb-nav-status[data-state="live"] .sb-dot { background: var(--live); }
 .sb-nav-status[data-state="stale"] .sb-dot, .sb-nav-status[data-state="demo"] .sb-dot { background: var(--warn); }
