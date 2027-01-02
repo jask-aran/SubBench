@@ -206,7 +206,7 @@ export function option3d(o: {
       textStyle: { color: p.ink, backgroundColor: p.pop, fontFamily: p.sans } } },
   });
   const item = (r: Row) => ({
-    id: r.key, name: r.named ? modelLabel(r.short) : "", value: [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], hover: r.hover,
+    id: r.key, name: "", value: [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], hover: r.hover,
     symbol: r.shape,
     itemStyle: { color: r.colour, opacity: r.dim ? 0.12 : r.best ? 1 : 0.75, borderColor: r.best ? p.ink : "transparent", borderWidth: r.best ? 1 : 0 },
   });
@@ -238,45 +238,27 @@ export function option3d(o: {
     if (q.z !== null) series.push({ type: "line3D", silent: true, lineStyle: { color: p.ink, width: 4 },
       data: [[fx(q.a), fy(q.b), zFloor], [fx(q.a), fy(q.b), fz(q.z)]] });
   }
-  for (const { symbol, rows } of byShape(o.rows.filter((r) => r.best))) series.push({ type: "scatter3D", symbol, data: rows.map((r) => ({ ...item(r), name: "" })), symbolSize: 12,
+  for (const { symbol, rows } of byShape(o.rows.filter((r) => r.best))) series.push({ type: "scatter3D", symbol, data: rows.map(item), symbolSize: 12,
     emphasis: { itemStyle: { color: p.ink } } });
-  // Names last, one series each: echarts-gl packs a series' labels into one 256px texture and, when they overflow it,
-  // draws none at all. A series per named point gives each label its own texture.
-  // At most eight names, best first, skipping any that would sit on top of one already named.
-  const span = [0, 1, 2].map((k) => {
-    const vs = o.rows.map((r) => [fx, fy, fz][k](r.v[k]));
-    return Math.max(1e-9, Math.max(...vs) - Math.min(...vs));
-  });
-  const pos = (r: Row) => [fx(r.v[0]) / span[0], fy(r.v[1]) / span[1], fz(r.v[2]) / span[2]];
-  const placed: number[][] = [];
+  // One name per model, the most important first: names3d.ts gives each a free place, and leaves out a name with none.
   const candidates: Row[] = groupAnnotations(
     o.rows.filter((r) => (r.named || r.fit) && !r.dim),
     (r: Row) => r.group || r.key,
     (a: Row, b: Row) => Number(!!a.fit) - Number(!!b.fit) || Number(!!a.mine) - Number(!!b.mine) || a.v[2] - b.v[2],
   ).sort((a: Row, b: Row) => Number(!!b.fit) - Number(!!a.fit) || Number(!!b.mine) - Number(!!a.mine) || b.v[2] - a.v[2]);
-  const toName = candidates.filter((r: Row) => {
-    if (placed.length >= 8) return false;
-    const q = pos(r);
-    if (placed.some((c) => Math.hypot(c[0] - q[0], c[1] - q[1], (c[2] - q[2]) * 2.5) < 0.18)) return false;
-    placed.push(q);
-    return true;
-  });
-  if (o.labels) for (const r of toName) {
-    series.push({ type: "scatter3D", data: [{ ...item(r), name: modelLabel(r.short) }], symbolSize: r.best ? 12 : 7,
-      label: { show: true, formatter: "{b}", color: labelColour(r), fontFamily: p.sans, fontSize: TEXT.label, fontWeight: 600, distance: 3 },
-      emphasis: { itemStyle: { color: p.ink } } });
-  }
+  const names = o.labels ? candidates.slice(0, 14).map((r: Row) => ({ at: [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], text: modelLabel(r.short), colour: labelColour(r), halo: p.card, font: `600 ${TEXT.label}px ${p.sans}` })) : [];
   const view = VIEWS3D[o.view] ?? VIEWS3D.iso;
-  // Pull the camera back in a short or narrow chart, so the whole box stays in frame at any window size.
-  const fit = o.size ? Math.max(1, 700 / Math.min(o.size.height, o.size.width * 0.62)) : 1;
+  // The camera sees a fixed angle up and down, so the box fills the same part of any height. A narrow chart needs more distance.
+  const fit = o.size ? Math.max(1, 1.35 * o.size.height / o.size.width) : 1;
   return {
+    names,
     backgroundColor: "transparent", textStyle: { fontFamily: p.sans }, tooltip: tooltip(p),
     xAxis3D: axis(ax), yAxis3D: axis(ay), zAxis3D: axis(az),
     grid3D: {
       boxWidth: 125, boxDepth: 125, boxHeight: 85, top: 0,
       environment: "none", light: { main: { intensity: 1.1 }, ambient: { intensity: 0.4 } },
       axisPointer: { show: true, lineStyle: { color: alpha(p.ink, 0.5) } },
-      viewControl: { projection: "perspective", alpha: view.alpha, beta: view.beta, distance: Math.round(230 * fit), minDistance: 110, maxDistance: 520,
+      viewControl: { projection: "perspective", alpha: view.alpha, beta: view.beta, distance: Math.round(245 * fit), minDistance: 110, maxDistance: 520,
         // No inertia: the box turns exactly as far as the pointer moves and stops when it stops.
         damping: 0, rotateSensitivity: 1, zoomSensitivity: 1, panSensitivity: 1, animation: true, animationDurationUpdate: 650 },
       axisLine: { lineStyle: { color: alpha(p.ink, 0.25) } },

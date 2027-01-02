@@ -2,7 +2,7 @@ import { createEffect, createMemo, createResource, createSignal, For, Show, type
 import { Site, mount } from "../app/shell";
 import { Legend, Skeleton } from "../app/bits";
 import { Picker, ToggleMenu, type PickGroup } from "../app/picker";
-import { ArrowLeftRightIcon, XIcon, GripVerticalIcon, SquareCheckIcon, SquareIcon } from "lucide-solid";
+import { ArrowLeftRightIcon, XIcon, GripVerticalIcon, RotateCcwIcon, SquareCheckIcon, SquareIcon } from "lucide-solid";
 import { Figure, ShareMenu, Tools, type Shared } from "../app/figure";
 import { hoverHTML, RESOURCE_FORMAT } from "../app/charts";
 import { EChart, type ChartApi } from "../app/echart";
@@ -67,7 +67,6 @@ function Models() {
   const [surface, setSurface] = createSignal(params.get("surface") === "1");
   const [chartApi, setChartApi] = createSignal<ChartApi | null>(null);
   const [dragging, setDragging] = createSignal<string | null>(null);
-  const [placing, setPlacing] = createSignal<string | null>(null);
   const [search, setSearch] = createSignal("");
   const [hidden, setHidden] = createSignal<Set<string>>(new Set());
   const [pinned, setPinned] = createSignal<Set<string>>(new Set());
@@ -388,7 +387,7 @@ function Models() {
     // A new third measure starts as colour: a flat chart reads at a glance, and depth is one click away.
     if (slot === "z" && !zAxis()) setOrbit(false);
     (slot === "x" ? setX : slot === "y" ? setY : setZ)(a);
-    setSelected(null); setPlacing(null); setDragging(null);
+    setSelected(null); setDragging(null);
   };
   const dropOn = (slot: "x" | "y" | "z") => ({
     onDragOver: (e: DragEvent) => { if (dragging()) { e.preventDefault(); (e.currentTarget as HTMLElement).dataset.over = ""; } },
@@ -416,6 +415,7 @@ function Models() {
   const fmtList = (row: any) => axes().map((a, k) => axisKind(a) === "resource" || isPlanAxis(a) ? fmtAxis(a, row.v[k])
     : fmtScore(row.v[k], (a === "score" ? meta() : meta(a.slice(5)))?.format, true)).join(" · ");
 
+  // A click puts a measure on X, the axis that changes most; the letters put it on any axis. A click on Z takes it off.
   const measureRow = (item: any, colour?: string) => {
     const n = createMemo(() => shared(item.value));
     const at = () => placedAs(item.value);
@@ -423,26 +423,35 @@ function Models() {
       draggable={true} title={item.detail ?? item.label}
       onDragStart={(e) => { e.dataTransfer?.setData("text/plain", item.value); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; setDragging(item.value); }}
       onDragEnd={() => setDragging(null)}>
-      <button type="button" class="sb-measure-name" aria-expanded={placing() === item.value}
-        onClick={() => setPlacing(placing() === item.value ? null : item.value)}>
+      <button type="button" class="sb-measure-name" onClick={() => { if (!at()) place("x", item.value); }}>
         <GripVerticalIcon class="sb-measure-grip" />
         <Show when={colour}><Swatch colour={colour!} /></Show>
         <span>{item.short ?? item.label}</span>
-        <small>{at() ?? `${n()}`}</small>
+        <small>{at() ? "" : n()}</small>
       </button>
-      <Show when={placing() === item.value}>
-        <div class="sb-measure-put" role="group" aria-label={`Put ${item.label}`}>
-          <button type="button" onClick={() => place("y", item.value)}>Y</button>
-          <button type="button" onClick={() => place("x", item.value)}>X</button>
-          <button type="button" onClick={() => place("z", item.value)}>Z</button>
-        </div>
-      </Show>
+      <span class="sb-measure-put" role="group" aria-label={`Put ${item.label} on`}>
+        <For each={["Y", "X", "Z"] as const}>{(axis) =>
+          <button type="button" aria-pressed={at() === axis} aria-label={`${axis} axis`}
+            onClick={() => at() !== axis ? place(axis.toLowerCase() as "x" | "y" | "z", item.value) : axis === "Z" && setZ(NONE)}>{axis}</button>}</For>
+      </span>
     </li>;
+  };
+  // Reset goes back to score against cost on the same benchmark, with no limit, filter, search or pin.
+  const firstX = () => own().includes("cost") ? "res:cost" : xAxis();
+  const changed = () => xAxis() !== firstX() || yAxis() !== "score" || zAxis() !== NONE || viaPlans() || limited() || hidden().size > 0 || onPlans()
+    || needle() !== "" || pinned().size > 0 || bestOnly() || tiers() || !log() || !labels();
+  const reset = () => {
+    setX(firstX()); setY("score"); setZ(NONE); setOrbit(true); setSurface(false); setPriceBasis("api"); setLimitAt({});
+    setHidden(new Set<string>()); setOnPlans(false); setSearch(""); setPinned(new Set<string>()); setSelected(null);
+    setBestOnly(false); setTiers(false); setLog(true); setLabels(true);
   };
   // The same measures in the pickers, each with how many models it shares with the chart.
   const pickGroups = createMemo<PickGroup[]>(() => axisGroups().map((g) => ({ ...g, items: g.items.map((item) => ({ ...item, meta: String(shared(item.value)) })) })));
-  // The Measures pane, to compose by dragging. The pickers do the same, so it is shut until asked for.
-  const [pane, setPane] = createSignal((() => { try { return localStorage.getItem("sb-measures") === "open"; } catch { return false; } })());
+  // The Measures pane, open where the window has room for it. A choice to open or shut it is kept.
+  const [pane, setPane] = createSignal((() => {
+    try { const kept = localStorage.getItem("sb-measures"); if (kept) return kept === "open"; } catch { /* not remembered */ }
+    return window.innerWidth >= 1200;
+  })());
   const togglePane = () => { const next = !pane(); setPane(next); try { localStorage.setItem("sb-measures", next ? "open" : "shut"); } catch { /* not remembered */ } };
   const planColour = (value: string) => plans().find((plan) => `sub:${plan.name}` === value)?.colour;
   const slot = (props: { name: string; slot: "x" | "y" | "z"; children: JSX.Element }) =>
@@ -471,6 +480,7 @@ function Models() {
 
   return <Site page="models" fill>
     <Tools label="View" end={<>
+      <button type="button" class="sb-chip" aria-pressed={pane()} onClick={togglePane}><Show when={pane()} fallback={<SquareIcon />}><SquareCheckIcon /></Show>Measures</button>
       <div class="sb-find"><Input size="sm" type="search" placeholder="Find a model" aria-label="Find a model" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} /></div>
       <ToggleMenu label="Filter" count={hidden().size || onPlans() ? `${hidden().size ? `${families().length - hidden().size}/${families().length}` : "all"}${onPlans() ? " · on a plan" : ""}` : undefined}
         rows={[
@@ -487,32 +497,41 @@ function Models() {
         ...(mode() === "model" && !is3d() ? [{ label: "Join reasoning tiers", on: tiers(), toggle: () => setTiers(!tiers()) }] : []),
         { label: "Best trade-offs only", on: bestOnly(), toggle: () => setBestOnly(!bestOnly()) },
         ...(surfaceAxes() && orbit() ? [{ label: "Surface", on: surface(), toggle: () => setSurface(!surface()) }] : []),
-        { label: "Measures pane", on: pane(), toggle: togglePane },
       ]} />
       <ShareMenu shared={shareable} /></>}>
       <div class="sb-tabs"><Segmented label="View" size="sm" value={asked()?.id ?? ""} onChange={(id) => { const q = questions().find((x) => x.id === id); if (q) ask(q); }}
         options={questions().map((q) => ({ value: q.id, label: q.title }))} /></div>
     </Tools>
+    {/* What is measured, then the three axes, then the settings that those axes have. */}
     <Tools label="Axes">
-      <Segmented label="Entities" size="sm" value={mode()} onChange={(v) => { setMode(v); setHidden(new Set<string>()); setPinned(new Set<string>()); }}
-      options={[{ value: "model", label: "Models" }, { value: "agent", label: "Agents" }]} />
-      <span class="sb-shelf"><b>Benchmark</b><Picker value={lens()} groups={lensGroups()} onChoose={choose(setLens)} placeholder="Find a benchmark" title="Benchmark" width="xl" /></span>
+      <div class="sb-tools-group">
+        <Segmented label="Entities" size="sm" value={mode()} onChange={(v) => { setMode(v); setHidden(new Set<string>()); setPinned(new Set<string>()); }}
+          options={[{ value: "model", label: "Models" }, { value: "agent", label: "Agents" }]} />
+        <Picker value={lens()} groups={lensGroups()} onChoose={choose(setLens)} placeholder="Find a benchmark" title="Benchmark" width="xl" />
+      </div>
+      <div class="sb-tools-group">
         {slot({ name: "Y", slot: "y", children:
           <Picker value={yAxis()} groups={pickGroups()} onChoose={(v) => place("y", v)} placeholder="Find a measure" title="Y axis" /> })}
         <button type="button" class="sb-icon-button" aria-label="Swap Y and X" title="Swap Y and X" onClick={swap}><ArrowLeftRightIcon /></button>
         {slot({ name: "X", slot: "x", children:
           <Picker value={xAxis()} groups={pickGroups()} onChoose={(v) => place("x", v)} placeholder="Find a measure" title="X axis" /> })}
-        <Show when={axes().includes("res:cost") && plans().length}>
-          <Segmented label="Cost basis" size="sm" value={priceBasis()} onChange={(v) => { setPriceBasis(v); setLimitAt({}); }}
-            options={[{ value: "api", label: "API price" }, { value: "plan", label: "Via plans" }]} />
-        </Show>
         {slot({ name: "Z", slot: "z", children: <>
           <Picker value={zAxis()} groups={pickGroups()} onChoose={(v) => place("z", v)} placeholder="Find a measure" empty="None" title="Z axis" />
+          <Show when={zAxis()}><button type="button" class="sb-icon-button" aria-label="Remove Z" title="Remove Z" onClick={() => setZ(NONE)}><XIcon /></button></Show></> })}
+      </div>
+      <Show when={zAxis() || (axes().includes("res:cost") && plans().length)}>
+        <div class="sb-tools-group">
+          <Show when={axes().includes("res:cost") && plans().length}>
+            <Segmented label="Cost" size="sm" value={priceBasis()} onChange={(v) => { setPriceBasis(v); setLimitAt({}); }}
+              options={[{ value: "api", label: "API price" }, { value: "plan", label: "Via plans" }]} />
+          </Show>
           <Show when={zAxis()}>
             <Segmented label="Z as" size="sm" value={orbit() ? "orbit" : "flat"} onChange={(v) => setOrbit(v === "orbit")}
               options={[{ value: "flat", label: "Colour" }, { value: "orbit", label: "3D" }]} />
-            <button type="button" class="sb-icon-button" aria-label="Remove Z" title="Remove Z" onClick={() => setZ(NONE)}><XIcon /></button>
-          </Show></> })}
+          </Show>
+        </div>
+      </Show>
+      <Show when={changed()}><button type="button" class="sb-chip" title="Score against cost, with no limits or filters" onClick={reset}><RotateCcwIcon />Reset</button></Show>
     </Tools>
 
     <div class="sb-workbench" data-pane={pane() ? "" : undefined}>
@@ -541,7 +560,7 @@ function Models() {
           <Show when={is3d() && orbit()}>
             <div class="sb-camera" role="group" aria-label="Turn the chart">
               <For each={[["iso", "Angle"], ["front", "Front"], ["side", "Side"], ["top", "Top"]] as const}>{([v, name]) =>
-                <button type="button" onClick={() => chartApi()?.snap({ ...VIEWS3D[v], distance: 230 })}>{name}</button>}</For>
+                <button type="button" onClick={() => chartApi()?.snap({ ...VIEWS3D[v], distance: 245 })}>{name}</button>}</For>
             </div>
           </Show>
           <Show when={dragging()}>

@@ -1,3 +1,4 @@
+import { names3D, type Name3D } from "./names3d";
 import { createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 
 /*
@@ -21,7 +22,7 @@ export async function renderChart(option: (size: Size) => any, size: Size, scale
   document.body.append(host);
   const chart = echarts.init(host, null, { renderer: "canvas", devicePixelRatio: scale });
   try {
-    chart.setOption({ ...option(size), animation: false });
+    chart.setOption({ ...withoutNames(option(size)), animation: false });
     return await copyOf(chart, size, scale);
   } finally {
     chart.dispose();
@@ -41,6 +42,9 @@ async function copyOf(chart: any, size: Size, scale: number): Promise<HTMLCanvas
   canvas.getContext("2d")!.drawImage(image, (canvas.width - image.width * fit) / 2, (canvas.height - image.height * fit) / 2, image.width * fit, image.height * fit);
   return canvas;
 }
+
+// An option may hold `names`, for a 3D chart. ECharts does not know them, so they are taken out before it sees the option.
+const withoutNames = ({ names: _names, ...option }: any) => option;
 
 export type Size = { width: number; height: number };
 
@@ -62,6 +66,7 @@ export function EChart(props: {
 }) {
   let element!: HTMLDivElement;
   let chart: any;
+  let names: Name3D[] = [], stale = false, labels: ReturnType<typeof names3D>;
   const [size, setSize] = createSignal<Size>({ width: 0, height: 0 });
   const [ready, setReady] = createSignal(false);
 
@@ -71,6 +76,9 @@ export function EChart(props: {
     chart = echarts.init(element, null, { renderer: "canvas" });
     (element as any).__chart = chart;
     chart.on("click", (params: any) => props.onClick?.(params));
+    labels = names3D(chart, echarts);
+    chart.on("rendered", () => { if (stale) { stale = false; labels.place(names); } });
+    chart.on("grid3dcamerachanged", () => labels.place(names));
     const observer = new ResizeObserver(() => {
       setSize({ width: element.clientWidth, height: element.clientHeight });
       chart?.resize();
@@ -105,7 +113,9 @@ export function EChart(props: {
       next.grid3D.viewControl = { ...next.grid3D.viewControl, alpha: camera.alpha, beta: camera.beta,
         ...(Number.isFinite(camera.distance) ? { distance: camera.distance } : {}), ...(camera.center ? { center: camera.center } : {}) };
     }
-    chart.setOption(next, { notMerge: true, lazyUpdate: true });
+    names = next?.names ?? [];
+    stale = true;
+    chart.setOption(withoutNames(next), { notMerge: true, lazyUpdate: true });
   });
 
   onCleanup(() => chart?.dispose());
