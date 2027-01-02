@@ -1,6 +1,6 @@
 // Demonstration payloads for the dashboard API, for local development only.
 //
-// The shapes match what `subbench sync push` sends (subbench/push.py build_reports) and
+// The shapes match what `subbench sync push` sends (client/estimate) and
 // what the Worker returns. The values are synthetic and every health response carries
 // `demo: true`, which the page shows as a "Demo data" badge, so a screenshot of the
 // development server can never pass for a real measurement.

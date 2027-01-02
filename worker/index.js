@@ -3,7 +3,7 @@
  *
  * Stores pushed evidence and serves the reports the collectors computed. Estimation stays
  * on the collector: quota-span weighting, unobserved-usage exclusion, reset-boundary
- * clustering and the staleness bound live in subbench/regression.py, and a second
+ * clustering and the staleness bound live in client/estimate, and a second
  * implementation here would drift from it silently. With several collectors, the Worker
  * only merges their windows and pools their finished estimates (worker/pooling.js), at
  * most once per 10 minutes.
@@ -34,7 +34,7 @@ const json = (payload, status = 200) =>
 
 /*
  * Account ids are hashed on arrival, with the scheme the collector uses
- * (subbench/privacy.py), so the database never holds a provider's own account id even
+ * (client/collect), so the database never holds a provider's own account id even
  * when a collector from before 0.3.0 sends one. A value already hashed is left alone.
  */
 export async function pseudonym(accountId) {

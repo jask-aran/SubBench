@@ -1,5 +1,4 @@
-// Package store is the local database: the same file, schema and statements as the Python
-// client (subbench/store.py). The statements in sql/ are written out by export_sql.py.
+// Package store is the local database. Its schema and its longer statements are in sql/.
 package store
 
 import (
@@ -104,7 +103,7 @@ func (db *DB) migrate() error {
 			return err
 		}
 		if !ok {
-			return fmt.Errorf("this database is from before SubBench 0.3 (%s has no %s); open it once with the Python client", need[0], need[1])
+			return fmt.Errorf("this database is from before SubBench 0.3 (%s has no %s); move it away to start a new one", need[0], need[1])
 		}
 	}
 	for _, add := range [][3]string{

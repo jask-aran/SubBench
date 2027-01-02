@@ -1,5 +1,5 @@
-// Package usage reads what Claude Code, Codex and OpenCode logged and prices it. It is a
-// port of subbench/logs.py, codex_logs.py, opencode_logs.py, prices.py and ccusage.py.
+// Package usage reads what Claude Code, Codex and OpenCode logged and prices it. It
+// counts and prices as ccusage 20 does (src/subbench/logs.py at commit 9be1366 has the reasons).
 package usage
 
 import (

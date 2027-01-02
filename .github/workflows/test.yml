@@ -6,28 +6,17 @@ on:
   pull_request:
 
 jobs:
-  test:
+  # The scripts that collect the public benchmarks.
+  benchmarks:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python-version }}
-          cache: pip
-      - uses: actions/setup-go@v6
-        with:
-          go-version-file: client/go.mod
-          cache-dependency-path: client/go.sum
-      - run: python -m pip install --upgrade pip
-      - run: python -m pip install -e '.[dev]'
-      - run: pytest -q --tb=short
+      - uses: astral-sh/setup-uv@v6
+      - run: uv run --locked --with pytest pytest -q --tb=short tests
+        working-directory: LLM-Pareto
 
   # The Worker and the site's display rules are JavaScript. Their tests need no browser and
-  # no dependencies, so they run once rather than across the Python matrix. The site itself
+  # no dependencies, so they run before `npm ci`. The site itself
   # is a Vite build; building and typechecking it here means a broken page fails CI rather
   # than `wrangler deploy`.
   javascript:
@@ -48,16 +37,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
       - uses: actions/setup-go@v6
         with:
           go-version-file: client/go.mod
           cache-dependency-path: client/go.sum
-      - run: python -m pip install -e '.[dev]'
-      - run: cd client && go test ./...
-      - run: pytest -q --tb=short tests/test_go_client.py
+      - run: cd client && go vet ./... && go test ./...
       - run: sh packaging/build.sh
       - name: Install from the files just built
         run: |

@@ -8,7 +8,7 @@ import (
 	"github.com/jask-aran/SubBench/client/usage"
 )
 
-// Statement is what SubBench reads, keeps and sends (subbench/privacy.py).
+// Statement is what SubBench reads, keeps and sends.
 func Statement() string {
 	var b strings.Builder
 	list := func(title string, items ...string) {

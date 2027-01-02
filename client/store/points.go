@@ -12,7 +12,7 @@ import (
 const MaxCostAge = 30.0
 
 // Point is one priced quota reading, with each scoped limit taken out of the windows that
-// contain it (subbench/scopes.py).
+// contain it.
 type Point struct {
 	Provider, Window string
 	Account, Plan    string // "" for none
@@ -162,7 +162,6 @@ func loadScopes(tx *sql.Tx) (string, error) {
 }
 
 // Refresh prices the readings not priced yet, and prices again those whose import moved.
-// subbench/store.py refresh_priced_points explains each step.
 func Refresh(db *DB) error {
 	return db.Tx(func(tx *sql.Tx) error {
 		marks := map[string]string{}

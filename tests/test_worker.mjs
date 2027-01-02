@@ -523,7 +523,7 @@ test("a rejected history ingest does not mark the pool dirty", async () => {
 test("with two collectors, the one with the most readings answers until it goes silent", async () => {
   const { DatabaseSync } = await import("node:sqlite");
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(new URL("../src/subbench/server/schema.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8"));
   const DB = { prepare: (sql) => ({ bind: (...params) => ({ first: async () => db.prepare(sql).get(...params) ?? null }) }) };
   const ago = (days) => new Date(Date.now() - days * 86400000).toISOString();
   const agent = db.prepare("INSERT INTO agents (agent_id, first_seen, last_seen, readings) VALUES (?, ?, ?, ?)");

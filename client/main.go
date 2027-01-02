@@ -8,11 +8,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"runtime/debug"
 	"slices"
 	"strings"
-	"syscall"
 	"time"
 
 	_ "modernc.org/sqlite"
@@ -37,8 +35,6 @@ const help = `subbench measures what coding-agent subscriptions deliver, from th
   subbench version
 
 --database PATH before the command names another database.
-The reports (values, chart, frontier, data, detail) are in the Python client,
-subbench-reports. When it is installed, they work here too.
 `
 
 func main() {
@@ -53,7 +49,6 @@ func run(args []string) error {
 		debug.SetGCPercent(50)
 		return collect.Worker(args[1:])
 	}
-	all := args
 	collect.LoadConfig()
 	database := collect.DefaultDatabase()
 	if len(args) > 1 && args[0] == "--database" {
@@ -94,12 +89,8 @@ func run(args []string) error {
 	case "status":
 		flags := flag.NewFlagSet("status", flag.ContinueOnError)
 		refresh := flags.Bool("refresh", false, "compute the figures again")
-		asJSON := flags.Bool("json", false, "machine-readable, from subbench-reports")
 		if err := flags.Parse(args); err != nil {
 			return err
-		}
-		if *asJSON {
-			return reports(all)
 		}
 		return open(func(db *store.DB) error {
 			text, err := collect.Status(db, *refresh)
@@ -118,9 +109,6 @@ func run(args []string) error {
 	case "share":
 		return share(sub, open)
 	case "sync":
-		if sub == "reset" {
-			return reports(all)
-		}
 		return open(func(db *store.DB) error { return sync(db, sub) })
 	case "privacy":
 		return privacy(sub, open)
@@ -130,19 +118,10 @@ func run(args []string) error {
 	case "help", "-h", "--help":
 		fmt.Print(help)
 		return nil
-	case "_usage", "_reports": // what tests/test_go_client.py compares
+	case "_usage", "_reports": // what main_test.go compares
 		return compare(command, args, open)
 	}
-	return reports(all)
-}
-
-// reports hands a command over to the Python client, which this process becomes.
-func reports(args []string) error {
-	program, err := exec.LookPath("subbench-reports")
-	if err != nil {
-		return fmt.Errorf("unknown command %q here; `subbench help` lists what is, and the reports need subbench-reports", strings.Join(args, " "))
-	}
-	return syscall.Exec(program, append([]string{"subbench-reports"}, args...), os.Environ())
+	return fmt.Errorf("unknown command %q; `subbench help` lists them", command)
 }
 
 func providers(name string) ([]string, error) {
@@ -260,7 +239,7 @@ func sync(db *store.DB, sub string) error {
 		fmt.Print(text)
 		return err
 	}
-	return errors.New("usage: subbench sync push|status|reset")
+	return errors.New("usage: subbench sync push|status")
 }
 
 func share(sub string, open func(func(*store.DB) error) error) error {
@@ -335,7 +314,7 @@ func privacy(sub string, open func(func(*store.DB) error) error) error {
 	return errors.New("usage: subbench privacy [log|preview]")
 }
 
-// compare prints what the two clients must agree on: a provider's usage, or every report as
+// compare prints what the recorded answers in testdata hold: a provider's usage, or every report as
 // of a given moment.
 func compare(command string, args []string, open func(func(*store.DB) error) error) error {
 	if len(args) != 1 {

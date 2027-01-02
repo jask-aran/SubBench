@@ -1,5 +1,5 @@
 // Shaping of the SubBench reports for display. Pure functions over the JSON the Worker
-// serves: every estimate is derived by the collector (subbench/regression.py) and this
+// serves: every estimate is derived by the collector (client/estimate) and this
 // module only decides what is shown, and how prominently. It contains no estimator.
 
 export const WINDOWS = [

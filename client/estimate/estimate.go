@@ -1,8 +1,8 @@
 // Package estimate derives what a subscription's limits are worth from priced quota
-// readings. It is a port of subbench/regression.py, kernels.py, crosssolve.py, timeline.py,
-// timeseries.py, products.py, weights.py and server/confidence.py. Those modules explain why
-// each rule and constant is what it is. A change belongs in both, and tests/test_go_client.py
-// holds the two to the same output, byte for byte.
+// readings. It is a port of the Python client's regression.py, kernels.py, crosssolve.py,
+// timeline.py, timeseries.py, products.py, weights.py and server/confidence.py. Those modules
+// explain why each rule and constant is what it is: read them in src/subbench at commit
+// 9be1366. ../main_test.go holds this package to their output, byte for byte.
 //
 // Every product that is then added to something is written float64(a*b). Go may otherwise
 // fuse the two on arm64, and the last bit would differ between machines.

@@ -11,7 +11,7 @@ const WEEK = "2027-01-11";
 
 function d1() {
   const db = new DatabaseSync(":memory:");
-  db.exec(readFileSync(new URL("../src/subbench/server/schema.sql", import.meta.url), "utf8"));
+  db.exec(readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8"));
   const bound = (sql, params) => ({
     all: () => { const rows = db.prepare(sql).all(...params); return { results: rows.map((row) => ({ ...row })) }; },
     first: async () => db.prepare(sql).get(...params) ?? null,

@@ -11,7 +11,7 @@ import (
 	"github.com/jask-aran/SubBench/client/py"
 )
 
-// Row is one priced usage row of an import (subbench/ccusage.py UsageRow). Start, End, Model
+// Row is one priced usage row of an import. Start, End, Model
 // and Cost are nil where the report has none.
 type Row struct {
 	Start, End, Model                             *string
