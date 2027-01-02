@@ -55,7 +55,7 @@ function Models() {
   const [yAxis, setY] = createSignal(params.get("y") || "score");
   const [zAxis, setZ] = createSignal(params.get("z") || NONE);
   const [log, setLog] = createSignal(true);
-  const [tiers, setTiers] = createSignal(true);
+  const [tiers, setTiers] = createSignal(false);
   const [labels, setLabels] = createSignal(true);
   const [bestOnly, setBestOnly] = createSignal(false);
   // Three axes draw flat by default: x and y as chosen, the third as colour. Orbit is the true 3D view, opt-in.
@@ -224,7 +224,7 @@ function Models() {
   const axisMeta = (a: string) => ({ title: title(a), log: logAxis(a), unit: unit(a), percent: isPercent(a), higherBetter: higherIsBetter(a) });
   const rows = createMemo<Row[]>(() => {
     const sk = scoreK();
-    const named = new Set([...items()].filter((r: any) => best().has(key(r.p))).sort((a: any, b: any) => b.v[sk] - a.v[sk]).slice(0, 14).map((r: any) => key(r.p)));
+    const named = new Set([...items()].filter((r: any) => best().has(key(r.p))).sort((a: any, b: any) => b.v[sk] - a.v[sk]).slice(0, zAxis() ? 14 : 24).map((r: any) => key(r.p)));
     return items().map((row: any) => ({
       key: key(row.p), label: label(row.p), short: row.p.entity.label, colour: familyColor(row.p.entity.family),
       family: row.p.entity.family ?? "", score: Number(row.p.observation.score),
@@ -570,8 +570,8 @@ function Models() {
 
       <section class="sb-workbench-main" aria-label="Chart">
         <Figure title={figureTitle()} note={figureNote()} source={figureSource()} legend={<Show when={view() === "chart"} fallback={<div class="sb-narrow"><Legend items={planSeries().map((s) => ({ label: s.name, colour: s.colour, kind: "dot" as const }))} /></div>}><div class="sb-legend">
-          <span><i data-best="" />Best trade-off</span>
-          <Show when={me()?.mine.size}><span><i data-ring="" />In your usage</span></Show></div></Show>}>
+          <Show when={flat() && !zAxis() && !higherIsBetter(xAxis()) && higherIsBetter(yAxis())} fallback={<span><i data-best="" />Best trade-off</span>}><span><i data-line="" />Best trade-offs</span></Show>
+          <Show when={!flat() && me()?.mine.size}><span><i data-ring="" />In your usage</span></Show></div></Show>}>
         <div class="sb-figure-chart fill">
           <Show when={index()} fallback={<Skeleton />}>
             <Show when={view() === "plans" ? planSeries().length > 0 : items().length >= 2} fallback={<div class="sb-chart-empty">

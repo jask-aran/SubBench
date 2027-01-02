@@ -125,7 +125,8 @@ svg.lucide { stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
 .sb-legend span, .sb-keyed { display: inline-flex; align-items: center; gap: var(--space-md); white-space: nowrap; }
 .sb-legend i { display: inline-block; width: var(--space-xl); height: var(--stroke); border-radius: var(--stroke); }
 .sb-legend i:is([data-dot], [data-best], [data-ring]) { width: var(--icon-dot); height: var(--icon-dot); border-radius: var(--radius-round); }
-.sb-legend i[data-best] { background: var(--muted-foreground); box-shadow: 0 0 0 var(--stroke-thin) var(--foreground); }
+.sb-legend i[data-line] { background: var(--foreground); }
+.sb-legend i[data-best] { background: var(--foreground); }
 .sb-legend i[data-ring] { box-shadow: 0 0 0 var(--stroke) var(--foreground); }
 
 /* ---------------------------------------------------------------- controls */

@@ -25,6 +25,8 @@ One face: Archivo. The wordmark alone is in Druk Wide.
 - Say what a number is under the number, in a few words: "API equivalent value per week".
 - A chart's title is its two axes: "Intelligence Index vs tasks per week". It follows what the
   reader chooses. Do not add a sentence that explains the chart.
+- A chart has one thing to see first. On Models it is the line of best trade-offs: its models are
+  large and bright, and the rest are small and quiet. Show other detail when the reader points at it.
 
 ## Space
 

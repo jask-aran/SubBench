@@ -27,7 +27,7 @@ const fmtFor = (a: Axis) => (v: number) => {
   if (a.unit === "duration") return duration(v);
   if (a.unit === "integer") return integer(v);
   if (a.unit === "speed") return `${Math.round(v)}/s`;
-  if (a.percent) return `${Math.round(v * 100)}%`;
+  if (a.percent) return `${+(v * 100).toFixed(1)}%`;
   return Math.abs(v) >= 100 ? String(Math.round(v)) : String(+v.toFixed(1));
 };
 
@@ -56,69 +56,69 @@ export function option2d(o: {
   });
   const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
   const labelColour = (r: Row) => mix(token(r.colour), p.ink, 0.25);
-  const shapes = familyShapes(o.rows, {
-    groupOf: (r: Row) => r.group || r.key,
-    familyOf: (r: Row) => r.family ?? r.colour,
-    strengthOf: (r: Row) => r.score ?? 0,
-  });
-  const shapeOf = (r: Row) => shapes.get(r.group || r.key) ?? "circle";
   const namedRows: Row[] = o.labels ? groupAnnotations(
     // The best fit has a name of its own, drawn last.
-    o.rows.filter((r) => r.named && !r.dim && r.group !== o.rows.find((f) => f.fit)?.group),
+    // A narrow chart has room for the names on the best line only.
+    o.rows.filter((r) => r.named && !r.dim && (r.best || o.size.width > 640) && r.group !== o.rows.find((f) => f.fit)?.group),
     (r: Row) => r.group || r.key,
     (a: Row, b: Row) => Number(!!a.mine || !!a.pinned) - Number(!!b.mine || !!b.pinned)
       || Number(!!a.best) - Number(!!b.best) || b.v[1] - a.v[1],
   ) : [];
   const labelKeys = new Set(namedRows.map((r: Row) => r.key));
 
-  // Tier lines join one model's reasoning tiers, so its trade-off reads as one curve.
-  if (o.tiers) {
-    const groups = new Map<string, Row[]>();
-    for (const r of o.rows) if (!r.dim) (groups.get(r.group) ?? groups.set(r.group, []).get(r.group)!).push(r);
-    for (const g of groups.values()) {
-      if (g.length < 2) continue;
-      g.sort((a, b) => a.v[0] - b.v[0]);
-      series.push({ type: "line", silent: true, symbol: "none", z: 1, data: g.map((r) => [r.v[0], r.v[1]]),
-        lineStyle: { color: alpha(modelColour(g[0]), 0.38), width: 1.6 }, animation: false });
-    }
-  }
-  // The staircase of best trade-offs: below and right of it is paying for nothing.
-  const best = o.rows.filter((r) => r.best && !r.dim).sort((a, b) => a.v[0] - b.v[0]);
-  if (o.step && best.length > 1) {
-    series.push({ type: "line", step: "end", silent: true, symbol: "none", z: 2, animation: false,
-      data: [...best.map((r) => [r.v[0], r.v[1]]), [Math.max(...o.rows.filter((r) => !r.dim).map((r) => r.v[0])), best.at(-1)!.v[1]]],
-      lineStyle: { color: alpha(p.ink, 0.85), width: 1.8 } });
-  }
   const place = (v: number) => (ax.log ? Math.log10(Math.max(v, 1e-12)) : v);
   const [x0, x1] = [xAxis.min ?? 0, xAxis.max ?? 1].map(place);
   const plotWidth = o.size.width - GRID.left - GRID.right;
+  // A model on the best line is bright and large. The rest are small and quiet: they are what the line is better than.
   const point = (r: Row) => {
-    const named = labelKeys.has(r.key);
-    const colour = modelColour(r);
+    const named = labelKeys.has(r.key), lead = r.best && !r.dim;
+    const text = modelLabel(r.short), at = (place(r.v[0]) - x0) / (x1 - x0);
     return {
       name: r.key, value: o.colourAxis ? [r.v[0], r.v[1], r.v[2]] : [r.v[0], r.v[1]], hover: r.hover,
-      symbol: shapeOf(r), symbolSize: r.best ? 11 : 8,
+      symbol: "circle", symbolSize: lead ? 12 : named ? 10 : 8,
       itemStyle: {
-        ...(o.colourAxis ? {} : { color: colour }), opacity: r.dim ? 0.15 : 1,
-        borderColor: r.best && !r.dim ? p.ink : p.card, borderWidth: r.best && !r.dim ? 1.6 : 1,
+        ...(o.colourAxis ? {} : { color: lead || named ? token(r.colour) : modelColour(r) }),
+        opacity: r.dim ? 0.12 : lead || named || o.colourAxis || !o.step ? 1 : 0.7,
+        borderColor: p.card, borderWidth: lead ? 2 : 1,
       },
-      // One annotation per model, at its best point; the hover card still names every effort level.
-      label: { show: named, formatter: modelLabel(r.short), // Above its point, where the lines between points seldom pass.
-        ...labelPlace(modelLabel(r.short), (place(r.v[0]) - x0) / (x1 - x0), plotWidth, 6), ...labelStyle(labelColour(r)) },
+      // One name per model, at its best point. On the best line it goes up and left, where no model can be; below the line
+      // it goes beside its point.
+      label: { show: named, formatter: text, ...labelStyle(labelColour(r)),
+        ...(!o.step ? labelPlace(text, at, plotWidth, 6)
+          : lead ? (at * plotWidth > text.length * 7.8 ? { position: [-2, -12], align: "right", verticalAlign: "middle" } : { position: [8, 24], align: "left", verticalAlign: "middle" })
+          : at * plotWidth + 10 + text.length * 7.8 < plotWidth + GRID.right ? { position: "right", distance: 6 } : { position: [10, -12], align: "right", verticalAlign: "middle" }) },
     };
   };
-  const labelled = {
-    // Names that would cover another are hidden; the hover card still names every point.
-    labelLayout: { hideOverlap: true },
-  };
-  series.push({ type: "scatter", z: 3, data: o.rows.filter((r) => !r.best).map(point), emphasis: { scale: 1.5 }, ...labelled });
-  series.push({ type: "scatter", z: 4, data: o.rows.filter((r) => r.best).map(point), emphasis: { scale: 1.5 }, ...labelled });
-  // Rings: the person's own models, and pinned ones.
-  const ringed = o.rows.filter((r) => (r.mine || r.pinned) && !r.dim && !r.fit);
-  if (ringed.length) series.push({ type: "scatter", z: 5, silent: true, symbol: "circle", symbolSize: 19,
-    data: ringed.map((r) => [r.v[0], r.v[1]]), itemStyle: { color: "rgba(0,0,0,0)", borderColor: p.ink, borderWidth: 1.3, opacity: 0.7 } });
+  // Names that would cover another are hidden; the hover card still names every point.
+  const labelled = { labelLayout: { hideOverlap: true } };
+  if (o.colourAxis) {
+    series.push({ type: "scatter", z: 3, data: o.rows.filter((r) => !r.best).map(point), emphasis: { scale: 1.5 }, ...labelled });
+    series.push({ type: "scatter", z: 4, data: o.rows.filter((r) => r.best).map(point), emphasis: { scale: 1.5 }, ...labelled });
+  } else {
+    // One series per model. Its reasoning tiers are joined while the reader points at one of them, or always with `tiers`.
+    const groups = new Map<string, Row[]>();
+    for (const r of o.rows) if (!r.dim) (groups.get(r.group || r.key) ?? groups.set(r.group || r.key, []).get(r.group || r.key)!).push(r);
+    for (const g of groups.values()) {
+      const colour = token(g[0].colour);
+      series.push({ type: "line", z: g.some((r) => r.best) ? 4 : 3, showSymbol: true, showAllSymbol: true, animation: false,
+        data: g.sort((a, b) => a.v[0] - b.v[0]).map(point),
+        lineStyle: { color: colour, width: 1.5, opacity: o.tiers ? 0.3 : 0 },
+        emphasis: { focus: "series", scale: 1.4, lineStyle: { color: colour, width: 2, opacity: 0.9 }, itemStyle: { opacity: 1 } },
+        blur: { lineStyle: { opacity: 0 }, itemStyle: { opacity: 0.15 }, label: { opacity: 0.2 } }, ...labelled });
+    }
+    const dimmed = o.rows.filter((r) => r.dim);
+    if (dimmed.length) series.push({ type: "scatter", z: 1, data: dimmed.map(point) });
+  }
+  // The best line joins the models that nothing beats on both measures.
+  const best = o.rows.filter((r) => r.best && !r.dim).sort((a, b) => a.v[0] - b.v[0]);
+  if (o.step && best.length > 1) series.push({ type: "line", silent: true, symbol: "none", z: 2, animation: false,
+    data: best.map((r) => [r.v[0], r.v[1]]), lineStyle: { color: alpha(p.ink, 0.7), width: 2.5, cap: "round", join: "round" }, blur: { lineStyle: { opacity: 0.25 } } });
+  // A ring marks a model that the reader pinned.
+  const ringed = o.rows.filter((r) => r.pinned && !r.dim && !r.fit);
+  if (ringed.length) series.push({ type: "scatter", z: 5, silent: true, symbol: "circle", symbolSize: 20,
+    data: ringed.map((r) => [r.v[0], r.v[1]]), itemStyle: { color: "rgba(0,0,0,0)", borderColor: p.ink, borderWidth: 1.5 } });
   if (o.trend) series.push({ type: "line", silent: true, symbol: "none", z: 2, animation: false, data: o.trend.points,
-    lineStyle: { color: alpha(p.ink, 0.5), width: 1.4, type: [6, 4] },
+    lineStyle: { color: alpha(p.ink, 0.5), width: 1.4, type: [6, 4] }, blur: { lineStyle: { opacity: 0.5 } },
     endLabel: { show: true, formatter: o.trend.label, color: p.text, fontFamily: p.sans, fontSize: TEXT.tick, distance: 6 } });
   if (o.limits?.length) series.push({ type: "line", silent: true, data: [], markLine: {
     silent: true, symbol: "none", animation: false,
@@ -137,7 +137,7 @@ export function option2d(o: {
     backgroundColor: "transparent", animationDuration: 250,
     textStyle: { fontFamily: p.sans },
     grid: { ...GRID, top },
-    xAxis, yAxis, tooltip: tooltip(p), series,
+    xAxis: { ...xAxis, splitLine: { show: false } }, yAxis, tooltip: tooltip(p), series,
     // Changing a measure redraws at once: points sliding from one meaning to another would suggest a link there is not.
     animationDurationUpdate: 0,
     // Scroll to zoom, drag to pan; double-click resets.

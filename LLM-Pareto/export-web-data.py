@@ -595,7 +595,7 @@ def main() -> None:
                             "model",
                             slug,
                             metric_id,
-                            row[source_key],
+                            row[source_key] / 100,  # the source gives 0 to 100; every percent metric here is 0 to 1
                             resources,
                             "FrontierCode",
                             "matched",
