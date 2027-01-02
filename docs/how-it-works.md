@@ -612,6 +612,14 @@ palette, because Conduit's category palette fails the colour-vision checks as sc
 series. The Models chart is ECharts, with echarts-gl for 3D, so 2D and 3D are one engine on one canvas and switching
 redraws in place. ECharts loads on demand.
 
+### Promotions
+
+A provider can count usage at a reduced rate for a time. Each limit then delivers more than
+usual. `PROMOTIONS` in `web/src/lib/plans.js` has the dates and the factor of each one. The
+plan cards and the task charts use the usual value: the median of the weeks outside a
+promotion. When there are none, they use the weeks wholly inside it, divided by the factor.
+The cards also show the promotion while it runs, and the value chart marks it.
+
 ### Local preview
 
 ```bash

@@ -93,6 +93,8 @@ svg.lucide { stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
 .sb-plan header { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gap-control); color: var(--muted-foreground); font: var(--type-row); }
 .sb-plan h2 { display: flex; align-items: center; gap: var(--space-md); margin: 0; color: var(--foreground); font: var(--type-label); }
 .sb-plan p.sb-plan-value { margin: var(--space-lg) 0 var(--space-sm); color: var(--foreground); font: var(--type-figure); }
+.sb-plan p.sb-plan-promotion { margin-top: var(--space-xs); color: var(--warn); }
+.sb-plan-promotion a { color: inherit; text-decoration: underline; text-underline-offset: .2em; }
 .sb-plan dl { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--gap-page); margin: var(--space-lg) 0 0; padding-top: var(--space-lg); border-top: var(--hairline) solid var(--border); font: var(--type-row); }
 .sb-plan dl > div { display: inline-flex; align-items: baseline; gap: var(--space-sm); }
 .sb-plan dt { display: inline-flex; align-items: center; gap: var(--space-md); color: var(--muted-foreground); }

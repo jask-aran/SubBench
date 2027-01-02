@@ -35,6 +35,26 @@ export function tasksPerDollar(name, weeklyValue, costPerTask) {
   return price && weeklyValue > 0 && costPerTask > 0 ? weeklyValue / costPerTask / price.weekly : null;
 }
 
+// Times when a provider counted usage at a reduced rate, so each limit delivered `factor` times its usual value. Add
+// the next one here, with its dates from the provider's own page.
+export const PROMOTIONS = [{
+  provider: "claude", name: "Holiday promotion", factor: 2, from: "2026-12-21T19:00:00Z", to: "2027-01-04T00:00:00Z",
+  url: "https://support.claude.com/en/articles/19096155-holiday-2026-usage-promotion",
+}];
+const WINDOW_MS = { weekly: 7 * 86400000, five_hour: 5 * 3600000 };
+
+export const activePromotion = (provider, now = Date.now()) =>
+  PROMOTIONS.find((p) => p.provider === provider && now >= Date.parse(p.from) && now < Date.parse(p.to)) ?? null;
+
+// The promotion a window ran in, and whether all of the window was inside it. Only then is its value a whole multiple.
+export function promotionOf(row) {
+  const end = Date.parse(row?.reset_key), start = end - (WINDOW_MS[row?.window] ?? WINDOW_MS.weekly);
+  for (const promotion of PROMOTIONS) {
+    const from = Date.parse(promotion.from), to = Date.parse(promotion.to);
+    if (promotion.provider === row?.provider && start < to && end > from) return { promotion, whole: start >= from && end <= to };
+  }
+  return null;
+}
 
 // Typical recent weekly value for cross-plan comparisons. A single latest window can be a
 // promotion, a holiday or an unusual workload; the median of completed direct weekly
@@ -54,20 +74,38 @@ export function recentCompletedWeekly(windows = [], productName, now = Date.now(
     const at = Date.parse(row.reset_key);
     const value = Number(row.estimate_usd);
     if (!Number.isFinite(at) || at > now || at < cutoff || !(value > 0)) continue;
-    rows.push({ at, value, tier: row.tier || null, reset_key: row.reset_key });
+    rows.push({ at, value, tier: row.tier || null, reset_key: row.reset_key, promoted: promotionOf(row) });
   }
   return rows.sort((a, b) => a.at - b.at);
 }
 
 export function typicalWeeklyValue(windows = [], productName, now = Date.now()) {
-  const rows = recentCompletedWeekly(windows, productName, now);
+  const all = recentCompletedWeekly(windows, productName, now);
+  // A promotion is not the plan's usual value. Ordinary weeks are used when there are any; without one, the weeks that
+  // ran wholly inside the promotion are, each divided by its factor.
+  const ordinary = all.filter((row) => !row.promoted);
+  const rows = ordinary.length ? ordinary
+    : all.filter((row) => row.promoted.whole).map((row) => ({ ...row, value: row.value / row.promoted.promotion.factor }));
   if (!rows.length) return null;
   // Each finished week counts once, so a high-coverage promotion week cannot outvote the
   // ordinary weeks beside it: the median of three weeks ignores one extreme week.
   const values = rows.map((row) => row.value).sort((a, b) => a - b);
   const middle = Math.floor(values.length / 2);
   const value = values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
-  return { value, window_count: rows.length, latest_reset: rows[rows.length - 1].reset_key };
+  return { value, window_count: rows.length, latest_reset: rows[rows.length - 1].reset_key, ...(ordinary.length ? {} : { adjusted: true }) };
+}
+
+// The usual 5-hour value when a promotion is among the recent windows, else null: the pooled figure is then right.
+export function usualFiveHour(windows = [], productName, now = Date.now()) {
+  const rows = (windows || []).filter((row) => row.product === productName && row.window === "five_hour" && row.tier === "confirmed"
+    && Number(row.estimate_usd) > 0 && Date.parse(row.reset_key) <= now && Date.parse(row.reset_key) >= now - TYPICAL_PLAN_DAYS * DAY_MS)
+    .map((row) => ({ value: Number(row.estimate_usd), promoted: promotionOf(row) }));
+  if (!rows.some((row) => row.promoted)) return null;
+  const ordinary = rows.filter((row) => !row.promoted).map((row) => row.value);
+  const values = (ordinary.length ? ordinary : rows.filter((row) => row.promoted.whole).map((row) => row.value / row.promoted.promotion.factor)).sort((a, b) => a - b);
+  if (!values.length) return null;
+  const middle = values.length >> 1;
+  return values.length % 2 ? values[middle] : (values[middle - 1] + values[middle]) / 2;
 }
 
 // The weekly value a plan contributes to cross-plan comparisons: the median of its
@@ -77,7 +115,7 @@ export function planWeeklyValue(name, headline, windows = [], now = Date.now()) 
   // Everyone's median is already over the recent weeks.
   if (headline?.row?.machines) return { value: Number(headline.value), kind: "everyone", machines: headline.row.machines };
   const typical = typicalWeeklyValue(windows, name, now);
-  if (typical) return { value: typical.value, kind: "typical", window_count: typical.window_count };
+  if (typical) return { value: typical.value, kind: "typical", window_count: typical.window_count, ...(typical.adjusted ? { adjusted: true } : {}) };
   if (headline?.kind === "settled" && Number(headline.value) > 0) {
     return { value: Number(headline.value), kind: "settled" };
   }

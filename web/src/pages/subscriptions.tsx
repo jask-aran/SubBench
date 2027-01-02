@@ -16,6 +16,8 @@ import { money, range, plural, shortDate, dayMonth, integer, escapeHTML } from "
 // @ts-ignore
 import { summaryCards, visibleEstimates, trendPoints, mixByWindow, windowLabel } from "../lib/value.js";
 // @ts-ignore
+import { activePromotion, promotionOf, usualFiveHour } from "../lib/plans.js";
+// @ts-ignore
 import { points as metricPoints, matchModel, sourceOf } from "../lib/frontier.js";
 
 /*
@@ -41,6 +43,7 @@ const fiveHourText = (limit: any) => {
   return "—";
 };
 const counted = (row: any) => row.machines ? plural(row.machines, "account") : `${plural(row.window_count, "window")} · ${plural(row.account_count, "account")}`;
+const until = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 const fiveHourTitle = (limit: any) => {
   if (limit?.state === "settled") return `${range(limit.row)} · ${counted(limit.row)}`;
   if (limit?.state === "range") return `${range(limit.row)} · not yet settled`;
@@ -74,7 +77,7 @@ function Subscriptions() {
         const fiveHour = card?.limits?.find((limit: any) => limit.window.key === "five_hour");
         const weekly = card?.limits?.find((limit: any) => limit.window.key === "weekly");
         return {
-          plan, fiveHour, live: weekly?.live ?? null,
+          plan, fiveHour, usualFiveHour: usualFiveHour(history()?.windows ?? [], plan.name) as number | null, live: weekly?.live ?? null,
           scoped: all.filter((other) => other.scope && other.name.startsWith(`${plan.name} · `)),
         };
       });
@@ -119,7 +122,7 @@ function Subscriptions() {
   const valueLinesOf = (window: string): ValueLine[] => {
     const pts = trendPoints(history()?.product_series).filter((row: any) => row.window === window);
     return ([...new Set(pts.map((row: any) => row.product))] as string[]).map((name) => ({
-      name, colour: colours().get(name) ?? "var(--series-1)",
+      name, colour: colours().get(name) ?? "var(--series-1)", provider: pts.find((row: any) => row.product === name)?.provider,
       points: pts.filter((row: any) => row.product === name).map((row: any) => ({ x: row.completed_ms, y: row.estimate_usd,
         hover: hoverHTML(name, [["Period", shortDate(row.completed_at)], ["Value", money(row.estimate_usd)], ["Pooled", counted(row)]]) })),
     }));
@@ -176,10 +179,12 @@ function Subscriptions() {
               <header><h2><Swatch colour={item.plan.colour} />{item.plan.name}</h2>
                 <span>{item.plan.monthly ? `$${item.plan.monthly} a month` : "Scoped limit"}</span></header>
               <p class="sb-plan-value">{money(item.plan.value)}</p>
-              <p title={item.plan.weeks === 1 ? "The only full week measured in the last 35 days, at public API prices" : "The median week, at public API prices"}>of API use in {item.plan.weeks === 1 ? "the last full week" : "a typical week"}<Show when={item.plan.multiple}>, <b>{item.plan.multiple! < 10 ? item.plan.multiple!.toFixed(1) : Math.round(item.plan.multiple!)}× the price</b></Show>
+              <p title={item.plan.adjusted ? "Measured during a promotion and divided by its factor, at public API prices" : item.plan.weeks === 1 ? "The only usual week measured in the last 35 days, at public API prices" : "The median week, at public API prices, without weeks in a promotion"}>of API use in {item.plan.adjusted || item.plan.weeks !== 1 ? "a usual week" : "the last usual week"}<Show when={item.plan.multiple}>, <b>{item.plan.multiple! < 10 ? item.plan.multiple!.toFixed(1) : Math.round(item.plan.multiple!)}× the price</b></Show>
                 <Show when={item.plan.machines}>{(n) => <span title="The median of every account that shares its figures"> · {plural(n(), "account")}</span>}</Show></p>
+              <Show when={activePromotion(item.plan.provider)}>{(promotion) =>
+                <p class="sb-plan-promotion"><a href={promotion().url} title="What the provider says about it">{promotion().name}</a>: {promotion().factor}× until {until(promotion().to)}, about <b>{money(item.plan.value * promotion().factor)}</b> a week</p>}</Show>
               <dl>
-                <div title={fiveHourTitle(item.fiveHour)}><dt>5-hour limit</dt><dd>{fiveHourText(item.fiveHour)}</dd></div>
+                <div title={item.usualFiveHour ? "Usual value, without the promotion" : fiveHourTitle(item.fiveHour)}><dt>5-hour limit</dt><dd>{item.usualFiveHour ? money(item.usualFiveHour) : fiveHourText(item.fiveHour)}</dd></div>
                 <Show when={item.live}>{(live: any) =>
                   <div title={`${range(live())} · from the ${Math.round(live().covered_quota_percent ?? 0)}% of the limit measured so far`}><dt>This week, {Math.round(live().covered_quota_percent ?? 0)}% measured</dt><dd>{money(live().estimate_usd)}</dd></div>}</Show>
                 <For each={item.scoped}>{(other) =>
@@ -232,7 +237,7 @@ function Subscriptions() {
                 <tr>
                   <td>{shortDate(row.completed_at)}</td>
                   <td><span class="sb-keyed"><Swatch colour={colours().get(row.product)} />{row.product}</span></td>
-                  <td>{windowLabel(row.window)}</td>
+                  <td>{windowLabel(row.window)}<Show when={promotionOf(row)}>{(hit) => <span class="muted" title={hit().whole ? "All of this window was in the promotion" : "Part of this window was in the promotion"}> · {hit().promotion.name.toLowerCase()}, {hit().promotion.factor}×</span>}</Show></td>
                   <td class="num">{money(row.estimate_usd)}</td>
                   <td class="num">{row.machines ? plural(row.machines, "account") : Number.isFinite(row.coverage_percent) ? `${Math.round(row.coverage_percent)}% of the limit` : "—"}</td>
                 </tr>}</For></tbody>

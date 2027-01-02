@@ -15,7 +15,7 @@ import { paretoN, baseKey } from "../lib/frontier.js";
  */
 
 export type Plan = {
-  name: string; provider: string; scope: string | null; value: number; kind: string; accounts: number; machines: number | null; weeks: number | null;
+  name: string; provider: string; scope: string | null; value: number; kind: string; accounts: number; machines: number | null; weeks: number | null; adjusted: boolean;
   monthly: number | null; multiple: number | null; colour: string;
 };
 
@@ -30,7 +30,7 @@ export function measuredPlans(products: any[], windows: any[] = []): Plan[] {
       const weekly = planWeeklyValue(item.card.name, item.headline, windows);
       return {
         name: item.card.name, provider: item.card.provider, scope: scopeOf(item.card.name), value: weekly.value, kind: weekly.kind,
-        accounts: item.headline.row?.account_count ?? 1, machines: weekly.machines ?? null, weeks: weekly.window_count ?? null, monthly: planPrice(item.card.name)?.monthly ?? null,
+        accounts: item.headline.row?.account_count ?? 1, machines: weekly.machines ?? null, weeks: weekly.window_count ?? null, adjusted: !!weekly.adjusted, monthly: planPrice(item.card.name)?.monthly ?? null,
         multiple: valueMultiple(item.card.name, weekly.value), colour: colours.get(item.card.name) ?? "var(--series-other)",
       };
     })

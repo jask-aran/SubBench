@@ -146,7 +146,7 @@ test("the general attainment grid matches the cost-time one", () => {
   assert.equal(g.cells[0][0].entity.id, "a");
 });
 
-import { planPrice, valueMultiple, tasksPerDollar, recentCompletedWeekly, typicalWeeklyValue, planWeeklyValue } from "../web/src/lib/plans.js";
+import { activePromotion, promotionOf, usualFiveHour, planPrice, valueMultiple, tasksPerDollar, recentCompletedWeekly, typicalWeeklyValue, planWeeklyValue } from "../web/src/lib/plans.js";
 
 test("plans have a monthly list price and a weekly share of it", () => {
   assert.equal(planPrice("Claude Max 5X").monthly, 100);
@@ -187,4 +187,23 @@ test("cross-plan comparisons use a typical recent completed week, not a live par
   assert.equal(typicalWeeklyValue(three, "Claude Pro", now).value, 310);
   assert.equal(typicalWeeklyValue(windows, "Claude Max 5X · Fable", now).value, 700);
   assert.deepEqual(planWeeklyValue("New Plan", live, [], now), { value: 773.62, kind: "live" });
+});
+
+test("a promotion does not change a plan's usual value", () => {
+  const now = Date.parse("2027-01-02T00:00:00Z");
+  const week = (reset_key, estimate_usd, product = "Claude Pro") => ({ provider: "claude", product, window: "weekly", reset_key, estimate_usd });
+  const ordinary = [week("2026-12-14T19:00:00+00:00", 298), week("2026-12-21T19:00:00+00:00", 313), week("2026-12-26T05:42:00+00:00", 588)];
+  assert.equal(typicalWeeklyValue(ordinary, "Claude Pro", now).value, (298 + 313) / 2);
+  // Only a promoted week: it is divided, and says so.
+  const only = typicalWeeklyValue([week("2026-12-28T19:00:00+00:00", 2856, "Claude Max 5X")], "Claude Max 5X", now);
+  assert.deepEqual([only.value, only.adjusted], [1428, true]);
+  // A week that is partly inside is neither usual nor a whole multiple.
+  assert.equal(typicalWeeklyValue([ordinary[2]], "Claude Pro", now), null);
+  assert.equal(promotionOf({ ...ordinary[2], provider: "codex" }), null);
+  const five = (reset_key, estimate_usd) => ({ ...week(reset_key, estimate_usd), window: "five_hour", tier: "confirmed" });
+  assert.equal(usualFiveHour([five("2026-12-18T08:50:00Z", 44), five("2026-12-24T11:00:00Z", 79)], "Claude Pro", now), 44);
+  assert.equal(usualFiveHour([five("2026-12-24T11:00:00Z", 79)], "Claude Pro", now), 39.5);
+  assert.equal(usualFiveHour([five("2026-12-18T08:50:00Z", 44)], "Claude Pro", now), null);
+  assert.equal(activePromotion("claude", now).factor, 2);
+  assert.equal(activePromotion("claude", Date.parse("2027-01-04T00:00:00Z")), null);
 });

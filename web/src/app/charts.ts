@@ -1,5 +1,7 @@
 import { alpha, fontOf, token } from "./tokens";
 // @ts-ignore
+import { PROMOTIONS } from "../lib/plans.js";
+// @ts-ignore
 import { niceTicks, logTicks, dayMonth, price, duration, integer } from "../lib/format.js";
 
 /*
@@ -86,23 +88,32 @@ export function fittedAxis(o: { side: "x" | "y"; name: string; values: number[];
   return { ...axis, min: lo >= 0 ? Math.max(0, min) : min, max: tidy(Math.ceil((hi + pad) / step) * step), interval: tidy(step) };
 }
 
-export type ValueLine = { name: string; colour: string; points: Array<{ x: number; y: number; hover: string }> };
+export type ValueLine = { name: string; colour: string; provider?: string; points: Array<{ x: number; y: number; hover: string }> };
 
 /** Value over time: one line per plan, named at its end. */
 export function optionValue(o: { lines: ValueLine[]; size: { width: number; height: number } }) {
   const p = palette();
   const all = o.lines.flatMap((line) => line.points);
   const left = 64;
+  // A promotion is a band behind the lines, from the Monday of its first week, because a week is drawn at its Monday.
+  const first = Math.min(...all.map((q) => q.x)), DAY = 86400000;
+  const bands = PROMOTIONS.filter((b: any) => o.lines.some((line) => line.provider === b.provider) && Date.parse(b.to) > first).map((b: any) => {
+    const from = Date.parse(b.from), monday = Math.floor(from / DAY) * DAY - ((new Date(from).getUTCDay() + 6) % 7) * DAY;
+    return { b, from: monday, to: Math.min(Date.parse(b.to), Date.now()) };
+  });
+  const last = Math.max(...all.map((q) => q.x), ...bands.map((band: any) => band.to));
   const right = o.size.width > 560 ? 132 : GRID.right;
   return {
     backgroundColor: "transparent", animationDuration: 250, textStyle: { fontFamily: p.sans },
     grid: { ...GRID, left, right, bottom: 36 }, tooltip: tooltip(p),
-    xAxis: { ...axisLook("x", p), type: "time", splitLine: { show: false }, axisLabel: { ...axisLook("x", p).axisLabel, formatter: (v: number) => dayMonth(v) } },
+    xAxis: { ...axisLook("x", p), type: "time", max: last, splitLine: { show: false }, axisLabel: { ...axisLook("x", p).axisLabel, formatter: (v: number) => dayMonth(v) } },
     yAxis: fittedAxis({ side: "y", name: "API value of one full limit", values: [0, ...all.map((q) => q.y)], log: false,
       length: o.size.height - GRID.top - 36, left, format: (v) => `$${integer(v)}` }),
-    series: o.lines.map((line) => {
+    series: o.lines.map((line, index) => {
       const colour = token(line.colour);
-      return { type: "line", name: line.name, symbol: "circle", symbolSize: 9,
+      return { ...(index || !bands.length ? {} : { markArea: { silent: true, itemStyle: { color: alpha(p.ink, 0.07) },
+        label: { color: p.text, fontFamily: p.sans, fontSize: TEXT.tick, position: "insideTopRight", align: "right" },
+        data: bands.map(({ b, from, to }: any) => [{ xAxis: from, name: `${b.provider === "claude" ? "Claude" : "ChatGPT"} ${b.name.toLowerCase()}, ${b.factor}×` }, { xAxis: to }]) } }), type: "line", name: line.name, symbol: "circle", symbolSize: 9,
         data: line.points.map((q) => ({ value: [q.x, q.y], hover: q.hover })),
         lineStyle: { color: colour, width: 3 }, itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
         endLabel: { show: right > GRID.right, formatter: line.name, ...labelStyle(colour, { fontSize: TEXT.label, distance: 10 }) },
