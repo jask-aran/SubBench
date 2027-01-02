@@ -1,0 +1,331 @@
+{
+  "archive_version": 2,
+  "collected_at": "2027-01-02T06:01:08Z",
+  "job": {
+    "batch": 3,
+    "collection_id": "fb448617ed07432fa092ac25b9b78b01",
+    "evaluation_reference_model": null,
+    "slugs": [
+      "gpt-6-1-terra-xhigh",
+      "gpt-6-1-terra-high",
+      "gpt-6-1-terra-medium",
+      "gpt-6-1-terra-non-reasoning",
+      "gpt-6-1-terra-low",
+      "kimi-k3-1-pro",
+      "reflection-beam",
+      "nemotron-3-5-super-vl",
+      "muse-wonder",
+      "muse-wonder-high",
+      "claude-haiku-5-5",
+      "claude-haiku-5-5-xhigh",
+      "claude-haiku-5-5-high",
+      "claude-haiku-5-5-medium",
+      "claude-haiku-5-5-low",
+      "gpt-6-luna",
+      "gpt-6-luna-xhigh",
+      "gpt-6-luna-high",
+      "gpt-6-luna-medium",
+      "gpt-6-luna-non-reasoning",
+      "gpt-6-luna-low",
+      "mimo-v2-6-pro",
+      "glm-5-3-flash",
+      "north-mini-code",
+      "command-a-plus"
+    ],
+    "type": "models"
+  },
+  "response": {
+    "collected_at": "2027-01-02T06:01:08Z",
+    "data": {
+      "evaluation_fields": [
+        "gdpval_aa",
+        "tau2",
+        "tau_banking",
+        "terminal_bench_hard",
+        "scicode",
+        "humanitys_last_exam",
+        "gpqa_diamond",
+        "critpt",
+        "aa_omniscience",
+        "aa_long_context_reasoning",
+        "ifbench",
+        "itbench_sre",
+        "mmmu_pro",
+        "terminal_bench_4_0",
+        "terminal_bench_4_1",
+        "terminal_bench_science",
+        "frontierphysics",
+        "frontiercode",
+        "frontiercode_2_0",
+        "hle_diamond",
+        "critpt_agentic_hard",
+        "automationbench_partial",
+        "healthbench"
+      ],
+      "evaluation_reference_model": null,
+      "models": [
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-1-terra-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-1-terra-high"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-1-terra-medium"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-1-terra-non-reasoning"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-1-terra-low"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "kimi-k3-1-pro"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "reflection-beam"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "nemotron-3-5-super-vl"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "muse-wonder"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "muse-wonder-high"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "claude-haiku-5-5"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "claude-haiku-5-5-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "claude-haiku-5-5-high"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "claude-haiku-5-5-medium"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "claude-haiku-5-5-low"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-luna"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-luna-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-luna-high"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-luna-medium"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-luna-non-reasoning"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "gpt-6-luna-low"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "mimo-v2-6-pro"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "glm-5-3-flash"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "north-mini-code"
+        },
+        {
+          "$delta": {
+            "from": "16f64d89f8de4b5b86a70565d75a6719",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:08Z"
+            }
+          },
+          "slug": "command-a-plus"
+        }
+      ],
+      "output_fields": "all",
+      "requested_count": 25,
+      "returned_count": 25,
+      "sources": {
+        "general": "https://artificialanalysis.ai/models/gpt-6-1-terra-xhigh"
+      },
+      "unknown_index_evaluations": []
+    },
+    "schema_version": 2,
+    "status": "success"
+  },
+  "response_sha256": "5a8832eb7b8478b0166940b9c28c2e3d98646d1d564305dd71b8f84e01413d93",
+  "run_id": "9a25a98fdc54488eba62b7d78563c24c"
+}

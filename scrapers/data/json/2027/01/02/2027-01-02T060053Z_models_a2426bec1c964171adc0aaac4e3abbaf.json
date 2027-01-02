@@ -1,0 +1,484 @@
+{
+  "archive_version": 2,
+  "collected_at": "2027-01-02T06:00:53Z",
+  "job": {
+    "batch": 1,
+    "collection_id": "fb448617ed07432fa092ac25b9b78b01",
+    "evaluation_reference_model": null,
+    "slugs": [
+      "grok-5-high",
+      "grok-5",
+      "grok-5-medium",
+      "grok-5-low",
+      "ling-3-3-flash",
+      "claude-opus-5-6",
+      "claude-opus-5-6-xhigh",
+      "claude-opus-5-6-high",
+      "claude-sonnet-5-6",
+      "claude-opus-5-6-medium",
+      "claude-opus-5-6-low",
+      "claude-sonnet-5-6-xhigh",
+      "claude-sonnet-5-6-high",
+      "claude-sonnet-5-6-medium",
+      "claude-sonnet-5-6-low",
+      "kimi-k3-2-flash",
+      "kimi-k3-2-flash-xhigh",
+      "kimi-k3-2-flash-high",
+      "subq-savant-1-5",
+      "kimi-k3-2-flash-medium",
+      "kimi-k3-2-flash-low",
+      "gemini-helium",
+      "gemini-helium-high",
+      "gemini-helium-medium",
+      "muse-glimmer-1-5",
+      "gemini-helium-low",
+      "gemini-helium-minimal",
+      "mistral-5-0-flash",
+      "mistral-5-0-nano",
+      "deepseek-v4-1-flash",
+      "deepseek-v4-1-flash-1214-high",
+      "deepseek-v4-1-flash-low",
+      "deepseek-v4-1-flash-non-reasoning",
+      "gpt-6-3-astra",
+      "gpt-6-3-astra-persistent",
+      "gpt-6-3-astra-xhigh",
+      "gpt-6-3-astra-high",
+      "gpt-6-3-astra-medium",
+      "gpt-6-3-astra-low",
+      "muse-ember-1-1"
+    ],
+    "type": "models"
+  },
+  "response": {
+    "collected_at": "2027-01-02T06:00:53Z",
+    "data": {
+      "evaluation_fields": [
+        "gdpval_aa",
+        "aa_omniscience",
+        "mmmu_pro",
+        "terminal_bench_4_1",
+        "terminal_bench_science",
+        "frontierphysics",
+        "frontiercode_2_0",
+        "hle_diamond",
+        "critpt_agentic_hard",
+        "automationbench_partial",
+        "healthbench"
+      ],
+      "evaluation_reference_model": null,
+      "models": [
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "grok-5-high"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "grok-5"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "grok-5-medium"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "grok-5-low"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "ling-3-3-flash"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "claude-opus-5-6"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "claude-opus-5-6-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "claude-opus-5-6-high"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "claude-sonnet-5-6"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "claude-opus-5-6-medium"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "claude-opus-5-6-low"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "claude-sonnet-5-6-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "claude-sonnet-5-6-high"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "claude-sonnet-5-6-medium"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "claude-sonnet-5-6-low"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "kimi-k3-2-flash"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "kimi-k3-2-flash-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "kimi-k3-2-flash-high"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "subq-savant-1-5"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "kimi-k3-2-flash-medium"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "kimi-k3-2-flash-low"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gemini-helium"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gemini-helium-high"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gemini-helium-medium"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "muse-glimmer-1-5"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gemini-helium-low"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gemini-helium-minimal"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "mistral-5-0-flash"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "mistral-5-0-nano"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "deepseek-v4-1-flash"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "deepseek-v4-1-flash-1214-high"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "deepseek-v4-1-flash-low"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "deepseek-v4-1-flash-non-reasoning"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gpt-6-3-astra"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gpt-6-3-astra-persistent"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gpt-6-3-astra-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gpt-6-3-astra-high"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gpt-6-3-astra-medium"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "gpt-6-3-astra-low"
+        },
+        {
+          "$delta": {
+            "from": "8daeca7512354432a9208ca4c5f7c0d2",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:00:53Z"
+            }
+          },
+          "slug": "muse-ember-1-1"
+        }
+      ],
+      "output_fields": "all",
+      "requested_count": 40,
+      "returned_count": 40,
+      "sources": {
+        "general": "https://artificialanalysis.ai/models/grok-5-high"
+      },
+      "unknown_index_evaluations": []
+    },
+    "schema_version": 2,
+    "status": "success"
+  },
+  "response_sha256": "a974f4689af84c7f353c617625141db7c04843be109ad147c07978ffa47c3324",
+  "run_id": "a2426bec1c964171adc0aaac4e3abbaf"
+}

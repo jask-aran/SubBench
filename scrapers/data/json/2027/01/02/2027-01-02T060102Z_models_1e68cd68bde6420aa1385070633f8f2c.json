@@ -1,0 +1,493 @@
+{
+  "archive_version": 2,
+  "collected_at": "2027-01-02T06:01:02Z",
+  "job": {
+    "batch": 2,
+    "collection_id": "fb448617ed07432fa092ac25b9b78b01",
+    "evaluation_reference_model": null,
+    "slugs": [
+      "muse-ember-1-1-xhigh",
+      "muse-ember-1-1-high",
+      "solar-mini-4-5",
+      "qwen4-35b-a3b",
+      "qwen4-35b-a3b-non-reasoning",
+      "minimax-m4",
+      "minimax-m4-low",
+      "glm-5-4",
+      "glm-5-4-low",
+      "amazon-ergo",
+      "step-5",
+      "ernie-5-5-flash",
+      "inkling-2-mini",
+      "gemini-4-neon",
+      "gemini-4-neon-high",
+      "gemini-4-neon-medium",
+      "gemini-4-neon-low",
+      "gpt-6-2-sol",
+      "gpt-6-2-sol-xhigh",
+      "gpt-6-2-sol-high",
+      "gpt-6-2-sol-medium",
+      "gpt-6-2-sol-low",
+      "qwen4-max",
+      "tencent-hy4-flash",
+      "gemini-4-hydrogen",
+      "gemini-4-hydrogen-high",
+      "gemini-4-hydrogen-medium",
+      "gemini-4-hydrogen-low",
+      "claude-fable-5-2",
+      "claude-fable-5-2-xhigh",
+      "claude-fable-5-2-high",
+      "claude-fable-5-2-medium",
+      "claude-fable-5-2-low",
+      "inkling-2-small",
+      "tencent-hy4",
+      "mistral-large-4",
+      "gemini-4-carbon",
+      "gemini-4-carbon-medium",
+      "gemini-4-carbon-low",
+      "gpt-6-1-terra"
+    ],
+    "type": "models"
+  },
+  "response": {
+    "collected_at": "2027-01-02T06:01:02Z",
+    "data": {
+      "evaluation_fields": [
+        "gdpval_aa",
+        "tau_banking",
+        "scicode",
+        "humanitys_last_exam",
+        "critpt",
+        "aa_omniscience",
+        "aa_long_context_reasoning",
+        "apex_agents",
+        "itbench_sre",
+        "mmmu_pro",
+        "terminal_bench_4_0",
+        "terminal_bench_4_1",
+        "terminal_bench_science",
+        "frontierphysics",
+        "frontiercode",
+        "frontiercode_2_0",
+        "hle_diamond",
+        "critpt_agentic_hard",
+        "automationbench_partial",
+        "healthbench"
+      ],
+      "evaluation_reference_model": null,
+      "models": [
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "muse-ember-1-1-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "muse-ember-1-1-high"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "solar-mini-4-5"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "qwen4-35b-a3b"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "qwen4-35b-a3b-non-reasoning"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "minimax-m4"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "minimax-m4-low"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "glm-5-4"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "glm-5-4-low"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "amazon-ergo"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "step-5"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "ernie-5-5-flash"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "inkling-2-mini"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-neon"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-neon-high"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-neon-medium"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-neon-low"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gpt-6-2-sol"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gpt-6-2-sol-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gpt-6-2-sol-high"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gpt-6-2-sol-medium"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gpt-6-2-sol-low"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "qwen4-max"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "tencent-hy4-flash"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-hydrogen"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-hydrogen-high"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-hydrogen-medium"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-hydrogen-low"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "claude-fable-5-2"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "claude-fable-5-2-xhigh"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "claude-fable-5-2-high"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "claude-fable-5-2-medium"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "claude-fable-5-2-low"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "inkling-2-small"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "tencent-hy4"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "mistral-large-4"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-carbon"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-carbon-medium"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gemini-4-carbon-low"
+        },
+        {
+          "$delta": {
+            "from": "ec1d675f40294cf5b401d0d2487fe7d5",
+            "remove": [],
+            "set": {
+              "/collected_at": "2027-01-02T06:01:02Z"
+            }
+          },
+          "slug": "gpt-6-1-terra"
+        }
+      ],
+      "output_fields": "all",
+      "requested_count": 40,
+      "returned_count": 40,
+      "sources": {
+        "general": "https://artificialanalysis.ai/models/muse-ember-1-1-xhigh"
+      },
+      "unknown_index_evaluations": []
+    },
+    "schema_version": 2,
+    "status": "success"
+  },
+  "response_sha256": "6d7af21c2f562ade19f1d7c018f07b72073ef1df105e71c477df741678375d4d",
+  "run_id": "1e68cd68bde6420aa1385070633f8f2c"
+}
