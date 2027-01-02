@@ -1,5 +1,5 @@
 /*
- * SubBench's own layer over Conduit components v2. The rules are in docs/design.md. In short: one face; every size, gap
+ * SubBench's own layer over Conduit components v2. The rules: one face; every size, gap
  * and colour is a token; a card is told from its ground by its fill, and a hairline divides only what is inside one.
  */
 
@@ -213,6 +213,7 @@ svg.lucide { stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
 /* The axis letters take the place of the count while the row is pointed at, and stay on a row that is on the chart. */
 .sb-measure-put { position: absolute; inset: 0 var(--space-xs) 0 auto; display: flex; align-items: center; gap: var(--space-2xs); }
 .sb-measure-put button { width: var(--control-xs); height: var(--control-xs); padding: 0; border: 0; border-radius: var(--radius-inset); background: transparent; color: var(--muted-foreground); font: var(--type-label); cursor: pointer; }
+.sb-measure-put button:disabled { visibility: hidden; }
 .sb-measure-put button[aria-pressed="true"] { background: var(--foreground); color: var(--background); }
 @media (hover: hover) {
   .sb-measure-put button:not([aria-pressed="true"]):hover { background: var(--tint); color: var(--foreground); }

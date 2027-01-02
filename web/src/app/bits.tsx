@@ -1,7 +1,6 @@
 import { For, Show, type JSX } from "solid-js";
 
-/* Site pieces that Conduit's app library does not draw. They take their sizes, face and tones from the design tokens
- * (docs/design.md). */
+/* Site pieces that Conduit's app library does not draw. They take their sizes, face and tones from the design tokens. */
 
 export function Section(props: { title: string; note?: JSX.Element; tools?: JSX.Element; id?: string; children: JSX.Element }) {
   return <section class="sb-section" id={props.id} aria-label={props.title}>

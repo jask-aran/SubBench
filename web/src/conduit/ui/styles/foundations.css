@@ -2,7 +2,7 @@
    phone, icons barely; popover rows and the frost pill take their own
    measured sizes (rows ~1.8x, for a finger). Sizes below are written in desktop px over 12.8. */
 /* The faces, by role (Foundations · Fonts switches them; --font-sans, the main UI's, is styles.css's).
-   One face does every job here (docs/design.md): labels, data and code name it too, so a piece that asks for one of
+   One face does every job here: labels, data and code name it too, so a piece that asks for one of
    those roles stays in the family. The wordmark alone has its own. */
 :root {
   /* Four weights: rest; lift, a touch heavier, for text over frost (it reads thinner there)

@@ -140,8 +140,7 @@ export function option2d(o: {
   if (ringed.length) series.push({ type: "scatter", z: 5, silent: true, symbol: "circle", symbolSize: 20,
     data: ringed.map((r) => [r.v[0], r.v[1]]), itemStyle: { color: "rgba(0,0,0,0)", borderColor: p.ink, borderWidth: 1.5 } });
   if (o.trend) series.push({ type: "line", silent: true, symbol: "none", z: 2, animation: false, data: o.trend.points,
-    lineStyle: { color: alpha(p.ink, 0.5), width: 1.4, type: [6, 4] }, blur: { lineStyle: { opacity: 0.5 } },
-    endLabel: { show: true, formatter: o.trend.label, color: p.text, fontFamily: p.sans, fontSize: TEXT.tick, distance: 6 } });
+    lineStyle: { color: alpha(p.ink, 0.5), width: 1.4, type: [6, 4] }, blur: { lineStyle: { opacity: 0.5 } } });
   if (o.limits?.length) series.push({ type: "line", silent: true, data: [], markLine: {
     silent: true, symbol: "none", animation: false,
     lineStyle: { color: alpha(p.ink, 0.55), type: [4, 4], width: 1.2 },

@@ -187,7 +187,7 @@ function Subscriptions() {
                 <Show when={activePromotion(item.plan.provider)}>{(promotion) =>
                   <div class="sb-plan-promotion"><dt><a href={promotion().url} title={`${promotion().name}, until ${until(promotion().to)}`}>Holiday {promotion().factor}×, to {dayMonth(promotion().to)}</a></dt><dd>{money(item.plan.value * promotion().factor)}</dd></div>}</Show>
                 <For each={item.scoped}>{(other) =>
-                  <div title="A separate weekly limit inside this plan"><dt><Swatch colour={other.colour} />{other.name.split(" · ").slice(1).join(" · ")} limit</dt><dd>{money(other.value)}</dd></div>}</For>
+                  <div><dt><Swatch colour={other.colour} />{other.name.split(" · ").slice(1).join(" · ")} limit</dt><dd>{money(other.value)}</dd></div>}</For>
               </dl>
             </article>}</For>
         </Show>
@@ -195,7 +195,7 @@ function Subscriptions() {
     </section>
 
     <Tools label="Chart" end={<>
-      <Show when={view() === "cost"}><a class="sb-chip" href={modelsHref()} title="Open this chart in Models, to add measures, limits and filters">Open in Models</a></Show>
+      <Show when={view() === "cost"}><a class="sb-chip" href={modelsHref()}>Open in Models</a></Show>
       <ShareMenu shared={shared} /></>}>
       <Segmented label="View" size="sm" value={view()} onChange={setView} options={VIEWS.map((v) => ({ value: v.id, label: v.tab }))} />
       <Show when={view() !== "value"} fallback={<Segmented label="Limit" size="sm" value={trendWindow()} onChange={setTrendWindow}
@@ -236,7 +236,7 @@ function Subscriptions() {
                 <tr>
                   <td>{shortDate(row.completed_at)}</td>
                   <td><span class="sb-keyed"><Swatch colour={colours().get(row.product)} />{row.product}</span></td>
-                  <td>{windowLabel(row.window)}<Show when={promotionOf(row)}>{(hit) => <span class="muted" title={hit().whole ? "All of this window was in the promotion" : "Part of this window was in the promotion"}> · {hit().promotion.name.toLowerCase()}, {hit().promotion.factor}×</span>}</Show></td>
+                  <td>{windowLabel(row.window)}<Show when={promotionOf(row)}>{(hit) => <span class="muted"> · {hit().promotion.name.toLowerCase()}, {hit().promotion.factor}×</span>}</Show></td>
                   <td class="num">{money(row.estimate_usd)}</td>
                   <td class="num">{row.machines ? plural(row.machines, "account") : Number.isFinite(row.coverage_percent) ? `${Math.round(row.coverage_percent)}% of the limit` : "—"}</td>
                 </tr>}</For></tbody>
@@ -354,7 +354,7 @@ function MixOverTime(props: { models: any[]; labelOf: (model: string) => string 
     </Tools>
     <Figure title={title()} source={source} legend={<Legend items={legend().map((item) => ({ ...item, kind: "dot" as const }))} />}>
       <div class="sb-figure-chart short">
-        <Show when={mix().length} fallback={<div class="sb-chart-empty">No model mix data for this subscription yet.</div>}>
+        <Show when={mix().length} fallback={<div class="sb-chart-empty">No model tokens reported yet</div>}>
           <EChart option={optionMix} label={title()} />
         </Show>
       </div>

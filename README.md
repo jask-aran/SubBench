@@ -28,8 +28,5 @@ subbench share off    # stop, and delete it from the site
 
 It shares, per week, the dollars that each plan delivered and the percentage of each model,
 with a hash of your account id. It never sends prompts, code, names or emails.
-[Details](docs/how-it-works.md#privacy)
 
-## More
-
-[How it works](docs/how-it-works.md) · [Design](docs/design.md) · [Contributing](CONTRIBUTING.md) · [Licence](LICENSE)
+[Licence](LICENSE)

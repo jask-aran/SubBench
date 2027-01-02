@@ -1,8 +1,7 @@
 """Codex rollouts read the way ccusage 20 reads them (rust/adapters/codex).
 
 Each rule below is ccusage's, so a day read here matches the day ccusage reported for the
-same logs; tests/test_codex_logs.py holds the cases, and `packaging/prices/README.md`
-describes the comparison against the ccusage binary itself.
+same logs; tests/test_codex_logs.py holds the cases.
 
 Files
   $CODEX_HOME/sessions and archived_sessions (CODEX_HOME may list several homes, comma

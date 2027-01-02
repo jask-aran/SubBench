@@ -2,7 +2,7 @@ import { createEffect, createMemo, createResource, createSignal, For, Show, type
 import { Site, mount } from "../app/shell";
 import { Legend, Skeleton } from "../app/bits";
 import { Picker, ToggleMenu, type PickGroup } from "../app/picker";
-import { ArrowLeftRightIcon, XIcon, GripVerticalIcon, RotateCcwIcon, SquareCheckIcon, SquareIcon } from "lucide-solid";
+import { XIcon, GripVerticalIcon, RotateCcwIcon, SquareCheckIcon, SquareIcon } from "lucide-solid";
 import { Figure, ShareMenu, Tools, type Shared } from "../app/figure";
 import { hoverHTML, RESOURCE_FORMAT } from "../app/charts";
 import { EChart, type ChartApi } from "../app/echart";
@@ -24,11 +24,11 @@ import { points as metricPoints, availableResources, RESOURCES, tasksPerEntitlem
 const FEW = 5;
 
 /*
- * Models: every public benchmark in one chart. A reader starts from a question, or composes a chart by dragging
- * measures from the Measures pane onto Up, Across and Z (colour or depth). Each measure says how many
- * models it shares with what is already plotted. The best trade-offs are the models nothing beats on every chosen
- * measure at once. Your limits (cost, time, score) fade what is out of reach and ring the best model inside them;
- * in 3D with cost and time on the floor, the same limits draw the budget box under the best-within-budget surface.
+ * Models: every public benchmark in one chart. Y is always a benchmark's score. X is what a task on that benchmark costs,
+ * takes or uses, a plan's tasks a week, or another benchmark. Z is a third measure, as colour or depth. So each view has a
+ * score in it, and a cost always comes from the same runs as the score beside it. The best trade-offs are the models
+ * nothing beats on every chosen measure at once. The limits (cost, time, score) fade what is out of reach and ring the
+ * best model inside them; in 3D they draw the budget box under the best-within-budget surface.
  */
 
 type Mode = "model" | "agent";
@@ -54,10 +54,14 @@ function Models() {
   const viaPlans = () => priceBasis() === "plan" && axes().includes("res:cost");
 
   const [mode, setMode] = createSignal<Mode>(params.get("mode") === "agent" ? "agent" : "model");
-  const [lens, setLens] = createSignal(params.get("lens") || "aa-intelligence");
-  const [xAxis, setX] = createSignal(params.get("x") || "res:cost");
-  const [yAxis, setY] = createSignal(params.get("y") || "score");
-  const [zAxis, setZ] = createSignal(params.get("z") || NONE);
+  // The chart's axes from the address. An older link could hold the score on X, or another benchmark on Y.
+  const asY = params.get("y") || "score", asX = params.get("x") || "res:cost";
+  const [lens, setLens] = createSignal(asY.startsWith("lens:") ? asY.slice(5) : params.get("lens") || "aa-intelligence");
+  const yAxis = () => "score";
+  // What the reader asked for on X and Z. A benchmark without it shows another measure, and the next one that has it
+  // shows it again, so a reader can go through the benchmarks on one X.
+  const [wantX, setX] = createSignal(asX !== "score" ? asX : asY !== "score" && !asY.startsWith("lens:") ? asY : "res:cost");
+  const [wantZ, setZ] = createSignal(params.get("z") === "score" ? NONE : params.get("z") || NONE);
   const [log, setLog] = createSignal(true);
   const [tiers, setTiers] = createSignal(false);
   const [labels, setLabels] = createSignal(true);
@@ -83,38 +87,24 @@ function Models() {
   // ---- axes
   const base = createMemo(() => (index() ? metricPoints(index()!, lens()) : []));
   const own = createMemo(() => availableResources(base()) as string[]);
-  const axisGroups = createMemo<PickGroup[]>(() => {
-    const others = new Map<string, any[]>();
-    for (const m of metrics()) if (m.id !== lens()) (others.get(m.group) ?? others.set(m.group, []).get(m.group)!).push(m);
-    return [
-      { title: meta()?.label ?? "This benchmark", items: [
-        { value: "score", label: "Score" },
-        ...AXIS_RESOURCES.filter((k: string) => own().includes(k)).map((k: string) => ({ value: `res:${k}`, label: RESOURCES[k].label })),
-      ] },
-      ...(plans().length && own().includes("cost") ? [{ title: "Plans · tasks a week", items: plans().map((plan) => ({
-        value: `sub:${plan.name}`, label: `Tasks / week · ${plan.name}`, short: plan.name,
-        detail: `${plan.provider === "claude" ? "Anthropic" : plan.provider === "codex" ? "OpenAI" : plan.provider} models · $${Math.round(plan.value).toLocaleString()} per week`,
-      })) }] : []),
-      ...[...others.entries()].map(([group, list]) => ({ title: `${group} score`, items: list.map((m: any) => ({ value: `lens:${m.id}`, label: m.label, meta: String(m.count) })) })),
-    ];
-  });
-  const axisOptions = createMemo(() => axisGroups().flatMap((g) => g.items));
-  const lensGroups = createMemo<PickGroup[]>(() => {
+  const benchmarks = createMemo<PickGroup[]>(() => {
     const groups = new Map<string, any[]>();
     for (const m of metrics()) (groups.get(m.group) ?? groups.set(m.group, []).get(m.group)!).push(m);
-    return [...groups.entries()].map(([title, list]) => ({ title, items: list.map((m: any) => ({ value: m.id, label: m.label, meta: String(m.count) })) }));
+    return [...groups].map(([title, list]) => ({ title, items: list.map((m: any) => ({ value: `lens:${m.id}`, label: m.label })) }));
   });
-  // A lens without the chosen resource falls back to sensible axes rather than an empty chart.
-  createEffect(() => {
-    const valid = new Set(axisOptions().map((o) => o.value));
-    if (!index() || !valid.size) return;
-    // The plan axis exists once the subscription reports arrive; a link that asks for it waits for them.
-    if (reports.loading) for (const a of axes()) if (a.startsWith("sub:")) valid.add(a);
-    const firstOther = axisOptions().find((o) => o.value !== "score")?.value ?? "score";
-    if (!valid.has(xAxis())) setX(valid.has("res:cost") ? "res:cost" : firstOther);
-    if (!valid.has(yAxis())) setY("score");
-    if (zAxis() && !valid.has(zAxis())) setZ(NONE);
-  });
+  // What the benchmark on Y can be set against, without the other benchmarks.
+  const against = createMemo<PickGroup[]>(() => [
+    { title: `${meta()?.label ?? "Benchmark"} runs`, items: AXIS_RESOURCES.filter((k: string) => own().includes(k)).map((k: string) => ({ value: `res:${k}`, label: RESOURCES[k].label })) },
+    ...(plans().length && own().includes("cost") ? [{ title: "Tasks per week", items: plans().map((plan) => ({
+      value: `sub:${plan.name}`, label: plan.name })) }] : []),
+  ].filter((g) => g.items.length));
+  const onY = () => `lens:${lens()}`;
+  const has = (a: string) => a !== onY() && [...against(), ...benchmarks()].some((g) => g.items.some((item) => item.value === a))
+    // The plans exist once the subscription reports arrive; a link that asks for one waits for them.
+    || (a.startsWith("sub:") && reports.loading);
+  const xAxis = createMemo(() => !index() || has(wantX()) ? wantX() : has("res:cost") ? "res:cost"
+    : [...against(), ...benchmarks()].flatMap((g) => g.items).find((item) => item.value !== onY())?.value ?? "res:cost");
+  const zAxis = createMemo(() => wantZ() && wantZ() !== xAxis() && (!index() || has(wantZ())) ? wantZ() : NONE);
   createEffect(() => {
     const q = new URLSearchParams({ ...(mode() === "agent" ? { mode: "agent" } : {}), ...(viaPlans() ? { price: "plan" } : {}), lens: lens(), x: xAxis(), y: yAxis(), ...(zAxis() ? { z: zAxis() } : {}), ...(zAxis() && !orbit() ? { orbit: "0" } : {}), ...(zAxis() && orbit() && surface() ? { surface: "1" } : {}) });
     history.replaceState(null, "", `${location.pathname}?${q}`);
@@ -129,9 +119,11 @@ function Models() {
     return out;
   });
   const isPlanAxis = (a: string) => a.startsWith("sub:");
-  const title = (a: string) => isPlanAxis(a) ? `Tasks / week · ${a.slice(4)}` : a === "score" ? meta()?.label ?? "Score"
+  const title = (a: string) => isPlanAxis(a) ? `Tasks per week on ${a.slice(4)}` : a === "score" ? meta()?.label ?? "Score"
     : axisKind(a) === "resource" ? `${RESOURCES[a.slice(4)]?.label ?? a}${a === "res:cost" && viaPlans() ? " via plans" : ""}`
     : meta(a.slice(5))?.label ?? a;
+  // In a sentence a benchmark keeps its capitals; a measure does not.
+  const inline = (a: string) => axisKind(a) === "resource" || isPlanAxis(a) ? title(a).replace(/^./, (c: string) => c.toLowerCase()) : title(a);
   const unit = (a: string) => isPlanAxis(a) ? "integer" : axisKind(a) === "resource" ? RESOURCES[a.slice(4)]?.unit : undefined;
   const isPercent = (a: string) => (a === "score" ? meta() : axisKind(a) === "lens" ? meta(a.slice(5)) : null)?.format === "percent";
   const fmtAxis = (a: string, v: number) => isPlanAxis(a) ? integer(v) : axisKind(a) === "resource" ? (RESOURCE_FORMAT[unit(a)] ?? String)(v)
@@ -252,9 +244,8 @@ function Models() {
     if (!sxx || !syy) return null;
     const slope = sxy / sxx, r = sxy / Math.sqrt(sxx * syy);
     const lo = Math.min(...pts.map((q) => q[0])), hi = Math.max(...pts.map((q) => q[0]));
-    return { r, n, points: [[lo, my + slope * (lo - mx)], [hi, my + slope * (hi - mx)]], label: `r ${r.toFixed(2)}` };
+    return { r, n, points: [[lo, my + slope * (lo - mx)], [hi, my + slope * (hi - mx)]], label: `r = ${r.toFixed(2)}` };
   });
-  const agreeWords = (r: number) => Math.abs(r) >= 0.85 ? "agree closely" : Math.abs(r) >= 0.6 ? "mostly agree" : Math.abs(r) >= 0.3 ? "agree loosely" : "barely agree";
 
   const chartOption = (size: { width: number; height: number }) => {
     const r = rows();
@@ -285,7 +276,7 @@ function Models() {
   };
 
   // ---- questions: named views, so a reader starts from a question rather than from empty axes
-  type Question = { id: string; title: string; read: string;
+  type Question = { id: string; title: string;
     x?: string; y?: string; z?: string; orbit?: boolean; surface?: boolean; needs?: string[] };
   // The benchmark from another source that scores the most of this one's models. One from the same source (the parts
   // of an index) agrees with it by construction.
@@ -308,20 +299,17 @@ function Models() {
   });
   const tokens = () => own().includes("output_tokens") ? "res:output_tokens" : own().includes("total_tokens") ? "res:total_tokens" : own().includes("steps") ? "res:steps" : null;
   const questions = createMemo<Question[]>(() => ([
-    { id: "money", title: "Cost", read: "Up is a better score, left is cheaper per task. The line joins the models nothing beats on both.",
-      x: "res:cost", y: "score", needs: ["cost"] },
-    { id: "fast", title: "Time", read: "Up is a better score, left is quicker per task.", x: "res:time", y: "score", needs: ["time"] },
+    { id: "money", title: "Cost", x: "res:cost", y: "score", needs: ["cost"] },
+    { id: "fast", title: "Time", x: "res:time", y: "score", needs: ["time"] },
     ...(tokens() ? [{ id: "tokens", title: tokens() === "res:steps" ? "Steps" : "Tokens",
-      read: "Up is a better score, left uses fewer tokens per task.", x: tokens()!, y: "score" }] : []),
-    { id: "surface", title: "Cost and time", read: "The surface is the best score you can get within a cost and a time budget. Drag to turn it.",
-      x: "res:cost", y: "score", z: "res:time", orbit: true, surface: true, needs: ["cost", "time"] },
+      x: tokens()!, y: "score" }] : []),
+    { id: "surface", title: "Cost and time", x: "res:cost", y: "score", z: "res:time", orbit: true, surface: true, needs: ["cost", "time"] },
     ...(otherLens() ? [{ id: "agree", title: "Benchmarks",
-      read: `Each point is a model on both. Points off the diagonal trend do better on one benchmark than the other.`, x: `lens:${otherLens()}`, y: "score" }] : []),
+      x: `lens:${otherLens()}`, y: "score" }] : []),
   ] as Question[]).filter((q) => (!q.needs || q.needs.every((r) => own().includes(r)))));
-  const asked = createMemo(() => questions().find((q) => q.x === xAxis() && q.y === yAxis() && (q.z ?? NONE) === zAxis() && (!q.z || orbit() === !!q.orbit)) ?? null);
+  const asked = createMemo(() => questions().find((q) => q.x === xAxis() && (q.z ?? NONE) === zAxis() && (!q.z || orbit() === !!q.orbit)) ?? null);
   const ask = (q: Question) => {
     if (q.x) setX(q.x);
-    if (q.y) setY(q.y);
     setZ(q.z ?? NONE);
     if (q.z) { setOrbit(!!q.orbit); setSurface(!!q.surface); }
     setSelected(null);
@@ -366,7 +354,8 @@ function Models() {
   const fmtLimit = (key: string, v: number) => key === "score" ? fmtScore(v, meta()?.format) : (RESOURCE_FORMAT[RESOURCES[key.slice(4)]?.unit] ?? String)(v);
 
   // ---- the measures: every one a reader can place, and how many models it shares with what is plotted
-  const placedAs = (a: string) => a === yAxis() ? "Y" : a === xAxis() ? "X" : a && a === zAxis() ? "Z" : null;
+  const placedAs = (a: string) => a === onY() ? "Y" : a === xAxis() ? "X" : a && a === zAxis() ? "Z" : null;
+  const isBenchmark = (a: string) => a.startsWith("lens:");
   const shared = (a: string) => {
     const others = [xAxis(), yAxis()].filter((o) => o !== a);
     let n = 0;
@@ -377,16 +366,32 @@ function Models() {
     }
     return n;
   };
+  // How many models a benchmark would show with the X that is chosen.
+  const withX = (a: string) => {
+    if (a === onY()) return items().length;
+    const x = xAxis() === a ? onY() : wantX();
+    let n = 0;
+    for (const p of index() ? metricPoints(index()!, a.slice(5)) : []) if (!hidden().has(groupName(p.entity)) && valueOn(x, p) !== null) n++;
+    return n;
+  };
+  const canPlace = (slot: "x" | "y" | "z", a: string) => slot === "y" ? isBenchmark(a)
+    : a === onY() ? slot === "x" && isBenchmark(xAxis()) : !(slot === "z" && a === xAxis() && !zAxis());
+  // A measure that is on another axis changes places with the one it displaces.
   const place = (slot: "x" | "y" | "z", a: string) => {
-    // Dropping a measure where it already sits elsewhere moves it, and the measure it displaces takes its old place.
-    const from = placedAs(a);
-    const current = slot === "x" ? xAxis() : slot === "y" ? yAxis() : zAxis();
-    if (from === "Y" && slot !== "y") setY(current || "score");
-    if (from === "X" && slot !== "x") setX(current || "res:cost");
-    if (from === "Z" && slot !== "z") setZ(current && current !== a ? current : NONE);
-    // A new third measure starts as colour: a flat chart reads at a glance, and depth is one click away.
-    if (slot === "z" && !zAxis()) setOrbit(false);
-    (slot === "x" ? setX : slot === "y" ? setY : setZ)(a);
+    if (!canPlace(slot, a)) return;
+    if (slot === "y" && a !== onY()) {
+      if (xAxis() === a) setX(onY()); else if (zAxis() === a) setZ(onY());
+      setLens(a.slice(5));
+    } else if (slot === "x") {
+      if (a === onY()) return place("y", xAxis());
+      if (zAxis() === a) setZ(xAxis());
+      setX(a);
+    } else if (slot === "z") {
+      if (xAxis() === a) setX(zAxis());
+      // A new third measure starts as colour: a flat chart reads at a glance, and depth is one click away.
+      if (!zAxis()) setOrbit(false);
+      setZ(a);
+    }
     setSelected(null); setDragging(null);
   };
   const dropOn = (slot: "x" | "y" | "z") => ({
@@ -410,20 +415,18 @@ function Models() {
     pin(id.split("|")[0]);
   };
   const compare = createMemo(() => items().filter((r: any) => pinned().has(r.p.entity.id)));
-  const choose = (set: (v: string) => void) => (v: string) => { set(v); setSelected(null); };
-  const swap = () => { const x = xAxis(); setX(yAxis()); setY(x); };
   const fmtList = (row: any) => axes().map((a, k) => axisKind(a) === "resource" || isPlanAxis(a) ? fmtAxis(a, row.v[k])
     : fmtScore(row.v[k], (a === "score" ? meta() : meta(a.slice(5)))?.format, true)).join(" · ");
 
-  // A click puts a measure on X, the axis that changes most; the letters put it on any axis. A click on Z takes it off.
+  // A click puts a benchmark on Y and any other measure on X. The letters put it on the axes that it can have.
   const measureRow = (item: any, colour?: string) => {
-    const n = createMemo(() => shared(item.value));
+    const n = createMemo(() => isBenchmark(item.value) ? withX(item.value) : shared(item.value));
     const at = () => placedAs(item.value);
     return <li class="sb-measure" data-placed={at() ? "" : undefined} data-few={!at() && n() < FEW ? "" : undefined}
-      draggable={true} title={item.detail ?? item.label}
+      draggable={true} title={item.label}
       onDragStart={(e) => { e.dataTransfer?.setData("text/plain", item.value); if (e.dataTransfer) e.dataTransfer.effectAllowed = "copy"; setDragging(item.value); }}
       onDragEnd={() => setDragging(null)}>
-      <button type="button" class="sb-measure-name" onClick={() => { if (!at()) place("x", item.value); }}>
+      <button type="button" class="sb-measure-name" onClick={() => { if (!at()) place(isBenchmark(item.value) ? "y" : "x", item.value); }}>
         <GripVerticalIcon class="sb-measure-grip" />
         <Show when={colour}><Swatch colour={colour!} /></Show>
         <span>{item.short ?? item.label}</span>
@@ -431,22 +434,24 @@ function Models() {
       </button>
       <span class="sb-measure-put" role="group" aria-label={`Put ${item.label} on`}>
         <For each={["Y", "X", "Z"] as const}>{(axis) =>
-          <button type="button" aria-pressed={at() === axis} aria-label={`${axis} axis`}
+          <button type="button" disabled={at() !== axis && !canPlace(axis.toLowerCase() as "x" | "y" | "z", item.value)} aria-pressed={at() === axis} aria-label={`${axis} axis`}
             onClick={() => at() !== axis ? place(axis.toLowerCase() as "x" | "y" | "z", item.value) : axis === "Z" && setZ(NONE)}>{axis}</button>}</For>
       </span>
     </li>;
   };
   // Reset goes back to score against cost on the same benchmark, with no limit, filter, search or pin.
   const firstX = () => own().includes("cost") ? "res:cost" : xAxis();
-  const changed = () => xAxis() !== firstX() || yAxis() !== "score" || zAxis() !== NONE || viaPlans() || limited() || hidden().size > 0 || onPlans()
+  const changed = () => xAxis() !== firstX() || zAxis() !== NONE || viaPlans() || limited() || hidden().size > 0 || onPlans()
     || needle() !== "" || pinned().size > 0 || bestOnly() || tiers() || !log() || !labels();
   const reset = () => {
-    setX(firstX()); setY("score"); setZ(NONE); setOrbit(true); setSurface(false); setPriceBasis("api"); setLimitAt({});
+    setX("res:cost"); setZ(NONE); setOrbit(true); setSurface(false); setPriceBasis("api"); setLimitAt({});
     setHidden(new Set<string>()); setOnPlans(false); setSearch(""); setPinned(new Set<string>()); setSelected(null);
     setBestOnly(false); setTiers(false); setLog(true); setLabels(true);
   };
   // The same measures in the pickers, each with how many models it shares with the chart.
-  const pickGroups = createMemo<PickGroup[]>(() => axisGroups().map((g) => ({ ...g, items: g.items.map((item) => ({ ...item, meta: String(shared(item.value)) })) })));
+  const counted = (groups: PickGroup[], count: (a: string) => number) => groups.map((g) => ({ ...g, items: g.items.map((item) => ({ ...item, meta: String(count(item.value)) })) }));
+  const yGroups = createMemo<PickGroup[]>(() => counted(benchmarks(), withX));
+  const xGroups = createMemo<PickGroup[]>(() => counted([...against(), ...benchmarks().map((g) => ({ title: `${g.title} score`, items: g.items.filter((item) => item.value !== onY() && shared(item.value) > 0) })).filter((g) => g.items.length)], shared));
   // The Measures pane, open where the window has room for it. A choice to open or shut it is kept.
   const [pane, setPane] = createSignal((() => {
     try { const kept = localStorage.getItem("sb-measures"); if (kept) return kept === "open"; } catch { /* not remembered */ }
@@ -459,10 +464,8 @@ function Models() {
       <b>{props.name}</b>{props.children}
     </span>;
 
-  // The axes, and nothing else: it follows what the reader plots. A benchmark keeps its capitals; a measure does not.
-  const inline = (a: string) => axisKind(a) === "resource" || isPlanAxis(a) ? title(a).replace(/^./, (c: string) => c.toLowerCase()) : title(a);
+  // The axes, and nothing else: it follows what the reader plots.
   const figureTitle = () => `${title(yAxis())} vs ${inline(xAxis())}${is3d() ? ` and ${inline(zAxis())}` : ""}`;
-  const figureNote = () => agreement() ? `They ${agreeWords(agreement()!.r)}: r = ${agreement()!.r.toFixed(2)} over ${agreement()!.n} models.` : undefined;
   // The labs on the chart. Via plans, each with the plan that pays for its models.
   const labs = createMemo(() => {
     if (flat() && zAxis()) return [];
@@ -475,7 +478,7 @@ function Models() {
   const figureSource = () => `Scores and costs: ${sourceOf(meta())}${index()?.bundle?.generated_at ? `, ${shortDate(index()!.bundle.generated_at)}` : ""}`;
   // A 3D chart is taken from the page, at the angle the reader turned it to.
   const turned = () => !flat();
-  const shareable = (): Shared => ({ title: figureTitle(), note: figureNote(), source: figureSource(), option: chartOption, legend: labs(),
+  const shareable = (): Shared => ({ title: figureTitle(), source: figureSource(), option: chartOption, legend: labs(),
     ...(turned() ? { picture: (size, scale) => chartApi()!.picture(size, scale) } : {}) });
 
   return <Site page="models" fill>
@@ -502,22 +505,20 @@ function Models() {
       <div class="sb-tabs"><Segmented label="View" size="sm" value={asked()?.id ?? ""} onChange={(id) => { const q = questions().find((x) => x.id === id); if (q) ask(q); }}
         options={questions().map((q) => ({ value: q.id, label: q.title }))} /></div>
     </Tools>
-    {/* What is measured, then the three axes, then the settings that those axes have. */}
+    {/* The three axes, then the settings that those axes have. */}
     <Tools label="Axes">
       <div class="sb-tools-group">
         <Segmented label="Entities" size="sm" value={mode()} onChange={(v) => { setMode(v); setHidden(new Set<string>()); setPinned(new Set<string>()); }}
           options={[{ value: "model", label: "Models" }, { value: "agent", label: "Agents" }]} />
-        <Picker value={lens()} groups={lensGroups()} onChoose={choose(setLens)} placeholder="Find a benchmark" title="Benchmark" width="xl" />
       </div>
       <div class="sb-tools-group">
         {slot({ name: "Y", slot: "y", children:
-          <Picker value={yAxis()} groups={pickGroups()} onChoose={(v) => place("y", v)} placeholder="Find a measure" title="Y axis" /> })}
-        <button type="button" class="sb-icon-button" aria-label="Swap Y and X" title="Swap Y and X" onClick={swap}><ArrowLeftRightIcon /></button>
+          <Picker value={onY()} groups={yGroups()} onChoose={(v) => place("y", v)} placeholder="Find a benchmark" title="Y axis" width="xl" /> })}
         {slot({ name: "X", slot: "x", children:
-          <Picker value={xAxis()} groups={pickGroups()} onChoose={(v) => place("x", v)} placeholder="Find a measure" title="X axis" /> })}
+          <Picker value={xAxis()} groups={xGroups()} onChoose={(v) => place("x", v)} placeholder="Find a measure" title="X axis" /> })}
         {slot({ name: "Z", slot: "z", children: <>
-          <Picker value={zAxis()} groups={pickGroups()} onChoose={(v) => place("z", v)} placeholder="Find a measure" empty="None" title="Z axis" />
-          <Show when={zAxis()}><button type="button" class="sb-icon-button" aria-label="Remove Z" title="Remove Z" onClick={() => setZ(NONE)}><XIcon /></button></Show></> })}
+          <Picker value={zAxis()} groups={xGroups()} onChoose={(v) => place("z", v)} placeholder="Find a measure" empty="None" title="Z axis" />
+          <Show when={zAxis()}><button type="button" class="sb-icon-button" aria-label="Remove Z" onClick={() => setZ(NONE)}><XIcon /></button></Show></> })}
       </div>
       <Show when={zAxis() || (axes().includes("res:cost") && plans().length)}>
         <div class="sb-tools-group">
@@ -531,13 +532,13 @@ function Models() {
           </Show>
         </div>
       </Show>
-      <Show when={changed()}><button type="button" class="sb-chip" title="Score against cost, with no limits or filters" onClick={reset}><RotateCcwIcon />Reset</button></Show>
+      <Show when={changed()}><button type="button" class="sb-chip" onClick={reset}><RotateCcwIcon />Reset</button></Show>
     </Tools>
 
     <div class="sb-workbench" data-pane={pane() ? "" : undefined}>
       <Show when={pane()}>
         <aside class="sb-measures" aria-label="Measures">
-          <For each={axisGroups()}>{(group) =>
+          <For each={[...against(), ...benchmarks()]}>{(group) =>
             <section class="sb-measure-group">
               <h3>{group.title}</h3>
               <ul><For each={group.items}>{(item) => measureRow(item, planColour(item.value))}</For></ul>
@@ -546,14 +547,14 @@ function Models() {
       </Show>
 
       <section class="sb-workbench-main" aria-label="Chart">
-        <Figure title={figureTitle()} note={figureNote()} source={figureSource()} legend={<div class="sb-legend">
+        <Figure title={figureTitle()} source={figureSource()} legend={<div class="sb-legend">
           <For each={labs()}>{(lab) => <span><i data-dot="" style={{ background: lab.colour }} />{lab.label}</span>}</For>
-          <Show when={flat() && !zAxis() && !higherIsBetter(xAxis()) && higherIsBetter(yAxis())} fallback={<span><i data-best="" />Best trade-off</span>}><span><i data-line="" />Best trade-offs</span></Show>
-          <Show when={!flat() && me()?.mine.size}><span><i data-ring="" />In your usage</span></Show></div>}>
+          <Show when={flat() && !zAxis() && !higherIsBetter(xAxis()) && higherIsBetter(yAxis())} fallback={<Show when={agreement()} fallback={<span><i data-best="" />Best trade-off</span>}>{(trend) => <span><i data-line="" />Trend, {trend().label}</span>}</Show>}><span><i data-line="" />Best trade-offs</span></Show>
+          <Show when={!flat() && me()?.mine.size}><span><i data-ring="" />In measured usage</span></Show></div>}>
         <div class="sb-figure-chart fill">
           <Show when={index()} fallback={<Skeleton />}>
             <Show when={items().length >= 2} fallback={<div class="sb-chart-empty">
-              Fewer than two models have all of these measures. Pick a measure with a higher count.</div>}>
+              Fewer than two models have these measures.</div>}>
               <EChart option={chartOption} onClick={onClick} label="Models chart" api={setChartApi} />
             </Show>
           </Show>
@@ -565,7 +566,7 @@ function Models() {
           </Show>
           <Show when={dragging()}>
             <div class="sb-dropzones">
-              <div class="sb-dropzone" data-zone="y" {...dropOn("y")}>Y</div>
+              <Show when={isBenchmark(dragging()!)}><div class="sb-dropzone" data-zone="y" {...dropOn("y")}>Y</div></Show>
               <div class="sb-dropzone" data-zone="x" {...dropOn("x")}>X</div>
               <div class="sb-dropzone" data-zone="z" {...dropOn("z")}>Z</div>
             </div>

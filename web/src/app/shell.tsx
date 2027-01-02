@@ -63,7 +63,7 @@ export function Site(props: { page: PageKey; actions?: JSX.Element; fill?: boole
     </NavPane>
     <div class="sb-scrim" onClick={() => setDrawer("shut")} />
     <main class="sb-pane" id="main">
-      <Header after={<Show when={status().state === "demo"}><HeaderNote label="Demo data" title="The development server serves synthetic subscription reports" /></Show>}
+      <Header after={<Show when={status().state === "demo"}><HeaderNote label="Demo data" /></Show>}
         actions={<>{props.actions}<HeaderButton class="sb-menu-button" label="Menu" icon={<MenuIcon />} onClick={() => setDrawer(drawer() === "open" ? "shut" : "open")} /></>}>
         <a class="sb-mark" href="/">SubBench</a>
       </Header>

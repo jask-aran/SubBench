@@ -3,7 +3,7 @@
 The months of history recorded before the built-in reader were priced by ccusage, so the
 reader prices with ccusage's own rates and rules or the spend series would step when a
 machine switched. `data/prices.json` is generated from ccusage's pricing code
-(packaging/prices/README.md): for every Anthropic and OpenAI model name ccusage knows, the
+(packaging/prices): for every Anthropic and OpenAI model name ccusage knows, the
 rate it resolves, its long-context tier, and its Fast, Flex and Ultrafast multipliers.
 
 Claude Code (ccusage's `calculate_cost_from_pricing`):
