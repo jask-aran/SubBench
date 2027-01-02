@@ -20,7 +20,7 @@ export function resolveColor(value: string): string {
   return out;
 }
 
-/** A custom property's value, resolved: `token("--foreground")` or `token("var(--series-2)")`. */
+/** A custom property's value, resolved: `token("--foreground")` or `token("var(--lab-openai)")`. */
 export function token(name: string): string {
   const match = /^var\((--[\w-]+)\)$/.exec(name.trim());
   const prop = match ? match[1] : name;

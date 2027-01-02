@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { modelLabel, contiguousRuns, curveAnnotations, groupAnnotations, curveLabels, familyVibrancy, familyShapes, MODEL_SHAPES }
+import { modelLabel, contiguousRuns, curveAnnotations, groupAnnotations, curveLabels }
   from "../web/src/lib/labels.js";
 import { logTicks } from "../web/src/lib/format.js";
 import { sourceOf } from "../web/src/lib/frontier.js";
@@ -48,38 +48,6 @@ test("one label per model across plan curves follows the focused curve or the ri
   picked = curveLabels(curves, { groupOf: (p) => p.group, xOf: (p) => p.x, preferCurve: "Pro" });
   assert.equal(picked.get("opus").curveIndex, 0);
   assert.equal(picked.get("opus").point.key, "pro-opus");
-});
-
-test("vibrancy runs down a family while families do not affect each other", () => {
-  const rows = [
-    { group: "opus", family: "Anthropic", score: 64 },
-    { group: "sonnet", family: "Anthropic", score: 58 },
-    { group: "haiku", family: "Anthropic", score: 50 },
-    { group: "mini", family: "OpenAI", score: 40 },
-    { group: "gpt", family: "OpenAI", score: 60 },
-  ];
-  const vib = familyVibrancy(rows, { groupOf: (r) => r.group, familyOf: (r) => r.family, strengthOf: (r) => r.score });
-  assert.equal(vib.get("opus"), 1);
-  assert.ok(vib.get("sonnet") < vib.get("opus") && vib.get("haiku") < vib.get("sonnet"));
-  assert.equal(vib.get("gpt"), 1);
-  assert.ok(vib.get("mini") < vib.get("gpt"));
-});
-
-
-test("model shapes follow peak score within a family", () => {
-  const rows = [
-    { group: "opus", family: "Anthropic", score: 64 },
-    { group: "opus-low", family: "Anthropic", score: 20 },
-    { group: "sonnet", family: "Anthropic", score: 58 },
-    { group: "gpt", family: "OpenAI", score: 60 },
-    { group: "mini", family: "OpenAI", score: 40 },
-  ];
-  const shapes = familyShapes(rows, { groupOf: (r) => r.group, familyOf: (r) => r.family, strengthOf: (r) => r.score });
-  assert.equal(shapes.get("opus"), MODEL_SHAPES[0]);
-  assert.equal(shapes.get("sonnet"), MODEL_SHAPES[1]);
-  assert.equal(shapes.get("opus-low"), MODEL_SHAPES[2]);
-  assert.equal(shapes.get("gpt"), MODEL_SHAPES[0]);
-  assert.equal(shapes.get("mini"), MODEL_SHAPES[1]);
 });
 
 test("log ticks are 1-2-5 when there is room, and whole decades when there is not", () => {

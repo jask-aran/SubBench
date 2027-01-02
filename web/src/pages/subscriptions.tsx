@@ -11,6 +11,9 @@ import { measuredPlans, planSeries } from "../app/plans";
 import { Segmented, Swatch } from "../conduit/ui/controls";
 import { SquareCheckIcon, SquareIcon } from "lucide-solid";
 import { token } from "../app/tokens";
+import { lookOf } from "../app/annotations";
+// @ts-ignore
+import { modelLabel } from "../lib/labels.js";
 // @ts-ignore
 import { money, range, plural, shortDate, dayMonth, integer, escapeHTML } from "../lib/format.js";
 // @ts-ignore
@@ -122,7 +125,7 @@ function Subscriptions() {
   const valueLinesOf = (window: string): ValueLine[] => {
     const pts = trendPoints(history()?.product_series).filter((row: any) => row.window === window);
     return ([...new Set(pts.map((row: any) => row.product))] as string[]).map((name) => ({
-      name, colour: colours().get(name) ?? "var(--series-1)", provider: pts.find((row: any) => row.product === name)?.provider,
+      name, colour: colours().get(name) ?? "var(--lab-other)", provider: pts.find((row: any) => row.product === name)?.provider,
       points: pts.filter((row: any) => row.product === name).map((row: any) => ({ x: row.completed_ms, y: row.estimate_usd,
         hover: hoverHTML(name, [["Period", shortDate(row.completed_at)], ["Value", money(row.estimate_usd)], ["Pooled", counted(row)]]) })),
     }));
@@ -212,11 +215,11 @@ function Subscriptions() {
       </div>
     </Figure>
 
-    <Show when={!reports.loading} fallback={<Skeleton height="18rem" />}>
+    <Show when={!reports.loading && !index.loading} fallback={<Skeleton height="18rem" />}>
       <Show when={reports()?.models?.models?.length} fallback={<Section title="Model mix over time"><Inset><div class="sb-note">No model tokens reported yet.</div></Inset></Section>}>
         <MixOverTime models={reports()!.models.models} labelOf={(model) => {
           const entity = index() ? matchModel(model, index()!.entities.model) : null;
-          return entity?.label ?? model;
+          return modelLabel(entity?.label ?? model);
         }} />
       </Show>
     </Show>
@@ -277,15 +280,15 @@ function MixOverTime(props: { models: any[]; labelOf: (model: string) => string 
   });
   const modelNames = createMemo(() => used().filter((row) => row.share >= 0.01).slice(0, 8).map((row) => row.model));
   const categoryOf = (model: string) => modelNames().includes(model) ? model : "Other";
-  // Parts that touch must be told apart, so this chart takes the categorical colours and not shades of one.
-  const colourFor = (name: string) => token(name === "Other" ? "--series-other" : `--series-${modelNames().indexOf(name) + 1}`);
+  // The same shade as the model has on every other chart. A gap between the parts keeps near shades apart.
+  const colourFor = (name: string) => name === "Other" ? token("--lab-other") : lookOf(name).colour;
   const categories = createMemo(() => {
     const present = new Set<string>();
     for (const row of mix()) for (const part of row.parts) present.add(categoryOf(part.model));
     return [...modelNames().filter((name) => present.has(name)), ...(present.has("Other") ? ["Other"] : [])];
   });
 
-  const optionMix = () => {
+  const optionMix = (size: Size) => {
     const rows = mix();
     const cats = categories();
     const p = palette();
@@ -293,9 +296,12 @@ function MixOverTime(props: { models: any[]; labelOf: (model: string) => string 
     const tokensFor = (row: any, name: string) => row.parts.reduce((sum: number, part: any) =>
       sum + (categoryOf(part.model) === name ? Number(part.tokens || 0) : 0), 0);
     const series = cats.map((name) => ({
-      name, type: "bar", stack: "mix", barMaxWidth: 38,
+      name, type: "bar", stack: "mix", barMaxWidth: 76,
       data: rows.map((row: any) => row.total > 0 ? +(100 * tokensFor(row, name) / row.total).toFixed(2) : 0),
-      itemStyle: { color: colourFor(name), borderRadius: name === cats[cats.length - 1] ? [3, 3, 0, 0] : 0 },
+      itemStyle: { color: colourFor(name), borderColor: p.card, borderWidth: 1.5, borderRadius: name === cats[cats.length - 1] ? [3, 3, 0, 0] : 0 },
+      // A part that is tall enough has its name in it, without the name of the lab.
+      label: { show: !tilted && size.width / rows.length > 84 && name !== "Other", color: p.ink, fontFamily: p.sans, fontSize: 13, fontWeight: 600,
+        formatter: (q: any) => q.value * (size.height - 44) / 100 >= 18 ? props.labelOf(name).replace(/^(Claude|Gemini) /, "").replace(/^GPT-/, "") : "" },
       emphasis: { focus: "series" },
     }));
     const labelDate = (iso: string) => {

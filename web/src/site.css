@@ -5,9 +5,10 @@
 
 :root {
   /* Chart marks only: a categorical order checked for colour-blind separation on --background. */
-  --series-1: #3987e5; --series-2: #d95926; --series-3: #199e70; --series-4: #c98500;
-  --series-5: #d55181; --series-6: #008300; --series-7: #9085e9; --series-8: #e66767;
-  --series-other: oklch(0.5 0.006 262);
+  /* One colour for each lab (web/src/lib/identity.js). Its models are deeper shades, its plans lighter tints. */
+  --lab-anthropic: #d95926; --lab-openai: #199e70; --lab-google: #3987e5; --lab-xai: #e2d53a; --lab-meta: #f2aeea;
+  --lab-deepseek: #a66cf0; --lab-alibaba: #fb5c99; --lab-moonshot: #59c8e8; --lab-mistral: #a644a0; --lab-zai: #a3905a;
+  --lab-other: oklch(0.5 0.006 262);
   /* One hue from dark to light, for a magnitude. */
   --seq-0: #0d366b; --seq-1: #184f95; --seq-2: #256abf; --seq-3: #3987e5; --seq-4: #6da7ec; --seq-5: #b7d3f6;
   /* Ticks and axis text: between the muted grey, too faint at a distance, and the ink. */

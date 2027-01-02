@@ -80,4 +80,17 @@ All charts use `web/src/app/charts.ts`:
 - The axes fit the data, with a tick about each 40 px up and 64 px across.
 - The title of the vertical axis is horizontal, above the axis. Each title says which way is better.
 - A line has its name beside it. There is a legend only where there is no room for names.
-- Parts that touch have categorical colours (`--series-1` to `--series-8`), not shades of one colour.
+- Parts that touch have a gap of 1.5 px between them.
+
+### Colour and shape
+
+`web/src/lib/identity.js` holds one rule for all pages:
+
+- The colour is the lab. Labs without a colour of their own are grey.
+- The shade is the model. The strongest line of a lab has the full colour. Weaker lines and older
+  versions are deeper.
+- The shape is the line: Opus, Sonnet and Haiku each keep one shape in all versions.
+- A plan is a lighter tint of its lab's colour. The largest plan has the full colour.
+- The API price is a dashed line in a deep shade.
+
+A model's look comes from the full list of models. It does not change with the benchmark or the filter.

@@ -20,36 +20,6 @@ export const RESOURCE_ORDER = [
   "reasoning_tokens", "steps", "weighted_cost", "ttft",
 ];
 
-// Fixed slot per family. Slots follow the validated categorical order in site.css; the
-// assignment is by entity, never by rank, so a filter never repaints the survivors. Past
-// eight families everything folds into "other" rather than inventing a ninth hue.
-const FAMILY_SLOTS = new Map([
-  ["Anthropic", 2], ["Claude Code", 2],
-  ["OpenAI", 3], ["Codex", 3],
-  ["Google", 1], ["Gemini CLI", 1],
-  ["Alibaba", 4], ["Opencode", 4], ["Antigravity CLI", 1], ["Antigravity SDK v0.1.12", 1],
-  ["Moonshot AI", 5], ["Kimi", 5], ["Kimi Code CLI", 5],
-  ["Mistral", 6], ["Mistral Vibe", 6], ["Z AI", 6], ["Zhipu AI", 6],
-  ["DeepSeek", 7], ["DeepSeek Harness", 7], ["Cursor CLI", 7],
-  ["xAI", 8], ["SpaceXAI", 8], ["Grok Build", 8],
-]);
-
-export function familySlot(family) {
-  return FAMILY_SLOTS.get(family) ?? 0;
-}
-
-export function familyColor(family) {
-  const slot = familySlot(family);
-  return slot ? `var(--series-${slot})` : "var(--series-other)";
-}
-
-// Families that share a slot are shown under one legend entry.
-export function familyGroup(family) {
-  const slot = familySlot(family);
-  if (!slot) return "Other";
-  return family;
-}
-
 export function indexBundle(bundle) {
   const metrics = new Map(bundle.metrics.map((metric) => [metric.id, metric]));
   const entities = {

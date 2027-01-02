@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { pareto2d, pareto3d, attainmentGrid, bestWithin, solve, normaliseModelName, matchModel, tasksPerEntitlement,
-  indexBundle, points, availableResources, surfaceMetrics, familyColor, familyGroup } from "../web/src/lib/frontier.js";
+  indexBundle, points, availableResources, surfaceMetrics } from "../web/src/lib/frontier.js";
 
 const pt = (id, score, cost, time) => ({ entity: { id, label: id, family: "OpenAI" }, observation: { score, resources: { cost, time } } });
 
@@ -73,13 +73,6 @@ test("tasks per entitlement needs a positive value and a positive price", () => 
   assert.equal(tasksPerEntitlement(100, 2), 50);
   assert.equal(tasksPerEntitlement(null, 2), null);
   assert.equal(tasksPerEntitlement(100, 0), null);
-});
-
-test("a family keeps its colour slot; an unknown family folds into Other", () => {
-  assert.equal(familyColor("Anthropic"), "var(--series-2)");
-  assert.equal(familyColor("Claude Code"), "var(--series-2)");
-  assert.equal(familyGroup("Some Lab"), "Other");
-  assert.equal(familyColor("Some Lab"), "var(--series-other)");
 });
 
 test("the shipped bundle loads, and its headline lenses can be charted", () => {

@@ -11,11 +11,14 @@ import { loadFrontier, loadReports, personal } from "../app/data";
 import { measuredPlans, covers as coversPlan, pointKey, pointLabel, type Plan } from "../app/plans";
 import { Segmented, Input, Swatch } from "../conduit/ui/controls";
 // @ts-ignore
+import { hasColour, labColour, labOf } from "../lib/identity.js";
+import { lookOf } from "../app/annotations";
+// @ts-ignore
 import { modelLabel } from "../lib/labels.js";
 // @ts-ignore
 import { price, duration, integer, score as fmtScore, shortDate } from "../lib/format.js";
 // @ts-ignore
-import { points as metricPoints, availableResources, familyColor, familyGroup, RESOURCES, tasksPerEntitlement, baseKey, AXIS_RESOURCES, axisKind, higherIsBetter, axisIsLog, axisValue, scoreLookup, paretoN, attainmentGridBy, bestWithinBy, sourceOf } from "../lib/frontier.js";
+import { points as metricPoints, availableResources, RESOURCES, tasksPerEntitlement, baseKey, AXIS_RESOURCES, axisKind, higherIsBetter, axisIsLog, axisValue, scoreLookup, paretoN, attainmentGridBy, bestWithinBy, sourceOf } from "../lib/frontier.js";
 
 // The fewest models that make a chart worth drawing. A measure that shares fewer with the plotted ones is greyed.
 const FEW = 5;
@@ -158,9 +161,12 @@ function Models() {
   // ---- the points, with a value on every chosen axis
   const key = pointKey;
   const label = pointLabel;
+  // The Filter menu lists labs, or for agents the tools. A lab without a colour, or a tool with few results, is in "Other".
+  const tools = createMemo(() => { const n = new Map<string, number>(); for (const p of base()) n.set(p.entity.family, (n.get(p.entity.family) ?? 0) + 1); return n; });
+  const groupName = (entity: any): string => entity.agent ? ((tools().get(entity.family) ?? 0) >= 3 ? entity.family : "Other") : hasColour(labOf(entity)) ? labOf(entity) : "Other";
   const needle = () => search().trim().toLowerCase();
   const items = createMemo(() => base()
-    .filter((p: any) => !hidden().has(familyGroup(p.entity.family)) && (!onPlans() || plansFor(p.entity).length > 0)
+    .filter((p: any) => !hidden().has(groupName(p.entity)) && (!onPlans() || plansFor(p.entity).length > 0)
       && (!needle() || `${p.entity.label} ${p.entity.id} ${p.entity.family} ${p.entity.agent ?? ""}`.toLowerCase().includes(needle())))
     .map((p: any) => ({ p, v: axes().map((a) => valueOn(a, p)) as number[] }))
     .filter((row: any) => row.v.every((value: number | null, k: number) => value !== null && (!logAxis(axes()[k]) || value > 0))));
@@ -177,7 +183,7 @@ function Models() {
       const per = tasksPerEntitlement(plan.value, o.resources?.cost);
       if (per && !axes().includes(`sub:${plan.name}`)) rows.push([`Tasks / week · ${plan.name}`, integer(per)]);
     }
-    return hoverHTML(label(row.p), rows, [row.p.entity.family, best().has(key(row.p)) ? "best trade-off" : null,
+    return hoverHTML(label(row.p), rows, [labOf(row.p.entity), best().has(key(row.p)) ? "best trade-off" : null,
       me()?.mine.has(row.p.entity.id) ? "in measured usage" : null,
       plans().length && !plansFor(row.p.entity).length ? "no measured plan" : null].filter(Boolean).join(" · "));
   };
@@ -225,8 +231,7 @@ function Models() {
     const sk = scoreK();
     const named = new Set([...items()].filter((r: any) => best().has(key(r.p))).sort((a: any, b: any) => b.v[sk] - a.v[sk]).slice(0, zAxis() ? 14 : 24).map((r: any) => key(r.p)));
     return items().map((row: any) => ({
-      key: key(row.p), label: label(row.p), short: row.p.entity.label, colour: viaPlans() ? planOf(row.p.entity)!.colour : familyColor(row.p.entity.family),
-      family: row.p.entity.family ?? "", score: Number(row.p.observation.score),
+      key: key(row.p), label: label(row.p), short: row.p.entity.label, ...lookOf(row.p.entity),
       // An agent's tiers are one tool with one model, whose name without the tier is its label.
       group: row.p.entity.agent ? modelLabel(row.p.entity.label) : baseKey(row.p.entity, row.p.observation), hover: hover(row), v: row.v, best: best().has(key(row.p)),
       mine: !!me()?.mine.has(row.p.entity.id), pinned: pinned().has(row.p.entity.id),
@@ -367,7 +372,7 @@ function Models() {
     const others = [xAxis(), yAxis()].filter((o) => o !== a);
     let n = 0;
     for (const p of base() as any[]) {
-      if (hidden().has(familyGroup(p.entity.family))) continue;
+      if (hidden().has(groupName(p.entity))) continue;
       if (valueOn(a, p) === null || others.some((o) => valueOn(o, p) === null)) continue;
       n++;
     }
@@ -393,9 +398,9 @@ function Models() {
 
   const families = createMemo(() => {
     const counts = new Map<string, number>();
-    for (const p of base()) counts.set(familyGroup(p.entity.family), (counts.get(familyGroup(p.entity.family)) || 0) + 1);
+    for (const p of base()) counts.set(groupName(p.entity), (counts.get(groupName(p.entity)) || 0) + 1);
     return [...counts.entries()].sort((a, b) => Number(a[0] === "Other") - Number(b[0] === "Other") || b[1] - a[1])
-      .map(([name, count]) => ({ name, count, colour: name === "Other" ? "var(--series-other)" : familyColor(name) }));
+      .map(([name, count]) => ({ name, count, colour: mode() === "model" ? labColour(name) : undefined }));
   });
   const toggle = (name: string) => { const next = new Set<string>(hidden()); next.has(name) ? next.delete(name) : next.add(name); setHidden(next); };
   const pin = (id: string) => { const next = new Set<string>(pinned()); next.has(id) ? next.delete(id) : next.add(id); setPinned(next); };
@@ -449,10 +454,19 @@ function Models() {
   const inline = (a: string) => axisKind(a) === "resource" || isPlanAxis(a) ? title(a).replace(/^./, (c: string) => c.toLowerCase()) : title(a);
   const figureTitle = () => `${title(yAxis())} vs ${inline(xAxis())}${is3d() ? ` and ${inline(zAxis())}` : ""}`;
   const figureNote = () => agreement() ? `They ${agreeWords(agreement()!.r)}: r = ${agreement()!.r.toFixed(2)} over ${agreement()!.n} models.` : undefined;
+  // The labs on the chart. Via plans, each with the plan that pays for its models.
+  const labs = createMemo(() => {
+    if (flat() && zAxis()) return [];
+    const count = new Map<string, number>();
+    for (const row of items()) { const lab = hasColour(labOf(row.p.entity)) ? labOf(row.p.entity) : "Other"; count.set(lab, (count.get(lab) ?? 0) + 1); }
+    const via = (lab: string) => [...new Set(items().filter((row: any) => labOf(row.p.entity) === lab).map((row: any) => planOf(row.p.entity)?.name))].join(", ");
+    return [...count].sort((a, b) => Number(a[0] === "Other") - Number(b[0] === "Other") || b[1] - a[1])
+      .map(([lab]) => ({ label: viaPlans() ? `${lab} via ${via(lab)}` : lab, colour: labColour(lab) as string }));
+  });
   const figureSource = () => `Scores and costs: ${sourceOf(meta())}${index()?.bundle?.generated_at ? `, ${shortDate(index()!.bundle.generated_at)}` : ""}`;
   // A 3D chart is taken from the page, at the angle the reader turned it to.
   const turned = () => !flat();
-  const shareable = (): Shared => ({ title: figureTitle(), note: figureNote(), source: figureSource(), option: chartOption,
+  const shareable = (): Shared => ({ title: figureTitle(), note: figureNote(), source: figureSource(), option: chartOption, legend: labs(),
     ...(turned() ? { picture: (size, scale) => chartApi()!.picture(size, scale) } : {}) });
 
   return <Site page="models" fill>
@@ -514,8 +528,7 @@ function Models() {
 
       <section class="sb-workbench-main" aria-label="Chart">
         <Figure title={figureTitle()} note={figureNote()} source={figureSource()} legend={<div class="sb-legend">
-          <Show when={viaPlans()}><For each={plans().filter((plan) => items().some((row: any) => planOf(row.p.entity) === plan))}>{(plan) =>
-            <span><i data-dot="" style={{ background: plan.colour }} />{plan.name}</span>}</For></Show>
+          <For each={labs()}>{(lab) => <span><i data-dot="" style={{ background: lab.colour }} />{lab.label}</span>}</For>
           <Show when={flat() && !zAxis() && !higherIsBetter(xAxis()) && higherIsBetter(yAxis())} fallback={<span><i data-best="" />Best trade-off</span>}><span><i data-line="" />Best trade-offs</span></Show>
           <Show when={!flat() && me()?.mine.size}><span><i data-ring="" />In your usage</span></Show></div>}>
         <div class="sb-figure-chart fill">
@@ -562,7 +575,7 @@ function Models() {
             </Show>
             <Show when={compare().length}>
               <span class="sb-pinned"><For each={compare()}>{(row: any) =>
-                <button type="button" class="sb-chip" title="Unpin" onClick={() => pin(row.p.entity.id)}><Swatch colour={familyColor(row.p.entity.family)} />{label(row.p)} · {fmtList(row)}</button>}</For></span>
+                <button type="button" class="sb-chip" title="Unpin" onClick={() => pin(row.p.entity.id)}><Swatch colour={lookOf(row.p.entity).colour} />{label(row.p)} · {fmtList(row)}</button>}</For></span>
             </Show>
           </div>
         </div>

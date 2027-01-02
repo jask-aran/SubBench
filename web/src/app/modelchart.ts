@@ -1,22 +1,20 @@
 import { alpha, mix, token, SEQUENTIAL } from "./tokens";
-import { vibrantColor } from "./annotations";
 import { fittedAxis, labelPlace, labelStyle, palette as look, tooltip, GRID, TEXT } from "./charts";
 // @ts-ignore
 import { duration, integer } from "../lib/format.js";
 // @ts-ignore
-import { modelLabel, groupAnnotations, curveLabels, familyVibrancy, familyShapes } from "../lib/labels.js";
-// @ts-ignore
-import { familyColor } from "../lib/frontier.js";
+import { modelLabel, groupAnnotations, curveLabels } from "../lib/labels.js";
 import type { Size } from "./echart";
 
 /* ECharts options for the Models chart: any two axes in 2D, any three in 3D, one engine for both. */
 
 export type Axis = { title: string; log: boolean; unit?: string; percent?: boolean; higherBetter: boolean };
 export type Row = {
-  key: string; label: string; short: string; colour: string; group: string; hover: string;
+  key: string; label: string; short: string; group: string;
+  /** The model's look (`lookOf`): its shade, its lab's full colour for its name, and its shape. */
+  colour: string; hue: string; shape: string;
+  hover: string;
   v: number[]; best: boolean; mine: boolean; pinned: boolean; dim: boolean; named: boolean;
-  /** Model family and its score on the chosen benchmark, for shared-hue vibrancy. */
-  family?: string; score?: number;
   /** The best model inside the reader's limits: ringed and named wherever it is. */
   fit?: boolean;
 };
@@ -49,13 +47,7 @@ export function option2d(o: {
   const xAxis = fittedAxis({ side: "x", name: ax.title, values: live.map((r) => r.v[0]), log: ax.log, length: o.size.width - GRID.left - GRID.right, higherBetter: ax.higherBetter, format: fmtFor(ax) });
   const yAxis = fittedAxis({ side: "y", name: ay.title, values: live.map((r) => r.v[1]), log: ay.log, length: o.size.height - top - GRID.bottom, higherBetter: ay.higherBetter, format: fmtFor(ay) });
   const series: any[] = [];
-  const vibrancy = familyVibrancy(o.rows, {
-    groupOf: (r: Row) => r.group || r.key,
-    familyOf: (r: Row) => r.family ?? r.colour,
-    strengthOf: (r: Row) => r.score ?? 0,
-  });
-  const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
-  const labelColour = (r: Row) => mix(token(r.colour), p.ink, 0.25);
+  const labelColour = (r: Row) => mix(token(r.hue), p.ink, 0.25);
   const namedRows: Row[] = o.labels ? groupAnnotations(
     // The best fit has a name of its own, drawn last.
     // A narrow chart has room for the names on the best line only.
@@ -108,10 +100,11 @@ export function option2d(o: {
     const text = modelLabel(r.short), at = (place(r.v[0]) - x0) / (x1 - x0);
     return {
       name: r.key, value: o.colourAxis ? [r.v[0], r.v[1], r.v[2]] : [r.v[0], r.v[1]], hover: r.hover,
-      symbol: "circle", symbolSize: lead ? 12 : named ? 10 : 8,
+      // A diamond and a triangle cover less than a circle of the same width, so they are drawn wider.
+      symbol: r.shape, symbolSize: (lead ? 12 : named ? 10 : 8) * (r.shape === "diamond" ? 1.25 : r.shape === "triangle" ? 1.1 : 1),
       itemStyle: {
-        ...(o.colourAxis ? {} : { color: lead || named ? token(r.colour) : modelColour(r) }),
-        opacity: r.dim ? 0.12 : lead || named || o.colourAxis || !o.step ? 1 : 0.7,
+        ...(o.colourAxis ? {} : { color: r.colour }),
+        opacity: r.dim ? 0.12 : lead || named || o.colourAxis || !o.step ? 1 : 0.9,
         borderColor: p.card, borderWidth: lead ? 2 : 1,
       },
       // One name per model; the hover card names every effort level.
@@ -128,7 +121,7 @@ export function option2d(o: {
     const groups = new Map<string, Row[]>();
     for (const r of o.rows) if (!r.dim) (groups.get(r.group || r.key) ?? groups.set(r.group || r.key, []).get(r.group || r.key)!).push(r);
     for (const g of groups.values()) {
-      const colour = token(g[0].colour);
+      const colour = token(g[0].hue);
       series.push({ type: "line", z: g.some((r) => r.best) ? 4 : 3, showSymbol: true, showAllSymbol: true, animation: false,
         data: g.sort((a, b) => a.v[0] - b.v[0]).map(point),
         lineStyle: { color: colour, width: 1.5, opacity: o.tiers ? 0.3 : 0 },
@@ -202,19 +195,7 @@ export function option3d(o: {
   const [ax, ay, az] = o.axes;
   const [fx, fy, fz] = o.axes.map(lg);
   const zFloor = Math.min(...o.rows.map((r) => fz(r.v[2])));
-  const vibrancy = familyVibrancy(o.rows, {
-    groupOf: (r: Row) => r.group || r.key,
-    familyOf: (r: Row) => r.family ?? r.colour,
-    strengthOf: (r: Row) => r.score ?? r.v[1],
-  });
-  const modelColour = (r: Row) => vibrantColor(r.colour, vibrancy.get(r.group || r.key) ?? 1);
-  const labelColour = (r: Row) => mix(token(r.colour), p.ink, 0.25);
-  const shapes = familyShapes(o.rows, {
-    groupOf: (r: Row) => r.group || r.key,
-    familyOf: (r: Row) => r.family ?? r.colour,
-    strengthOf: (r: Row) => r.score ?? r.v[1],
-  });
-  const shapeOf = (r: Row) => shapes.get(r.group || r.key) ?? "circle";
+  const labelColour = (r: Row) => mix(token(r.hue), p.ink, 0.25);
   const axis = (a: Axis) => ({
     type: "value", name: a.title, scale: true,
     nameTextStyle: { color: p.ink, fontFamily: p.sans, fontSize: TEXT.title },
@@ -226,8 +207,8 @@ export function option3d(o: {
   });
   const item = (r: Row) => ({
     id: r.key, name: r.named ? modelLabel(r.short) : "", value: [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], hover: r.hover,
-    symbol: shapeOf(r),
-    itemStyle: { color: modelColour(r), opacity: r.dim ? 0.12 : r.best ? 1 : 0.75, borderColor: r.best ? p.ink : "transparent", borderWidth: r.best ? 1 : 0 },
+    symbol: r.shape,
+    itemStyle: { color: r.colour, opacity: r.dim ? 0.12 : r.best ? 1 : 0.75, borderColor: r.best ? p.ink : "transparent", borderWidth: r.best ? 1 : 0 },
   });
   const series: any[] = [];
   if (o.surface) {
@@ -238,7 +219,9 @@ export function option3d(o: {
   }
   for (const l of o.lines ?? []) series.push({ type: "line3D", silent: true, data: l.points.map((q) => [fx(q[0]), fy(q[1]), fz(q[2])]),
     lineStyle: { color: token(l.colour), width: 3, opacity: l.dash ? 0.7 : 1 } });
-  series.push({ type: "scatter3D", data: o.rows.filter((r) => !r.best).map(item), symbolSize: 7,
+  // echarts-gl draws a whole series with one shape, so each shape is a series.
+  const byShape = (rows: Row[]) => [...new Set(rows.map((r) => r.shape))].map((shape) => ({ symbol: shape, rows: rows.filter((r) => r.shape === shape) }));
+  for (const { symbol, rows } of byShape(o.rows.filter((r) => !r.best))) series.push({ type: "scatter3D", symbol, data: rows.map(item), symbolSize: 7,
     emphasis: { itemStyle: { color: p.ink }, label: { show: false } } });
   const ringed = o.rows.filter((r) => (r.mine || r.pinned || r.fit) && !r.dim);
   if (ringed.length) series.push({ type: "scatter3D", silent: true, symbol: "circle", symbolSize: 20,
@@ -246,7 +229,7 @@ export function option3d(o: {
   // Stems: each best trade-off dropped to the floor, which is what places it in depth.
   for (const r of o.rows.filter((row) => row.best && !row.dim)) {
     series.push({ type: "line3D", silent: true, data: [[fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], [fx(r.v[0]), fy(r.v[1]), zFloor]],
-      lineStyle: { color: alpha(modelColour(r), r.key === o.selected ? 1 : 0.45), width: r.key === o.selected ? 3 : 1.5 } });
+      lineStyle: { color: alpha(r.colour, r.key === o.selected ? 1 : 0.45), width: r.key === o.selected ? 3 : 1.5 } });
   }
   if (o.probe) {
     const q = o.probe;
@@ -255,7 +238,7 @@ export function option3d(o: {
     if (q.z !== null) series.push({ type: "line3D", silent: true, lineStyle: { color: p.ink, width: 4 },
       data: [[fx(q.a), fy(q.b), zFloor], [fx(q.a), fy(q.b), fz(q.z)]] });
   }
-  series.push({ type: "scatter3D", data: o.rows.filter((r) => r.best).map((r) => ({ ...item(r), name: "" })), symbolSize: 12,
+  for (const { symbol, rows } of byShape(o.rows.filter((r) => r.best))) series.push({ type: "scatter3D", symbol, data: rows.map((r) => ({ ...item(r), name: "" })), symbolSize: 12,
     emphasis: { itemStyle: { color: p.ink } } });
   // Names last, one series each: echarts-gl packs a series' labels into one 256px texture and, when they overflow it,
   // draws none at all. A series per named point gives each label its own texture.
@@ -310,7 +293,7 @@ export function option3d(o: {
    a model's cost per task), y the model's score. Each plan's best trade-offs (more tasks and a higher score than any
    alternative on the same plan) are joined into that plan's curve, named above its first point, where no curve can pass; everything else is a faint dot.
    A plan only covers its provider's models, so each curve holds only those. */
-export type PlanSeries = { name: string; colour: string; dash: boolean; points: Array<{ key: string; label: string; short: string; group: string; family: string; tasks: number; score: number; hover: string; best: boolean }> };
+export type PlanSeries = { name: string; colour: string; dash: boolean; points: Array<{ key: string; label: string; short: string; group: string; family: string; shape: string; tasks: number; score: number; hover: string; best: boolean }> };
 
 export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boolean; size: Size; basis?: "week" | "dollar" | "cost"; labelPlan?: string | null; zoom?: boolean }) {
   const p = palette();
@@ -328,12 +311,6 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
   const xAxis = fittedAxis({ side: "x", name: cost ? "Cost per task" : o.basis === "dollar" ? "Tasks per dollar" : "Tasks per week", values: allPoints.map((q) => Number(q.tasks)),
       log: true, length: plotWidth, higherBetter: !cost, format: cost ? fmtFor({ title: "", log: true, unit: "currency", higherBetter: false }) : taskTicks });
   const along = (v: number) => Math.log(v / (xAxis.min ?? 1)) / Math.log((xAxis.max ?? 10) / (xAxis.min ?? 1));
-  const shapes = familyShapes(allPoints, {
-    groupOf: (q: any) => q.group,
-    familyOf: (q: any) => q.family,
-    strengthOf: (q: any) => q.score,
-  });
-  const shapeOf = (q: any) => shapes.get(q.group) ?? "circle";
   // One annotation per model: on the focused plan when it covers the model, otherwise on the curve
   // reaching furthest right, and once per contiguous effort range on that curve.
   const curves = o.plans.map((plan) => ({
@@ -368,7 +345,7 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     series.push({
       type: "scatter", name: plan.name, z: 2, symbolSize: 6, silent: false,
       data: plan.points.filter((q) => !q.best).map((q) => ({ name: q.key, value: [q.tasks, q.score], hover: q.hover,
-        symbol: shapeOf(q),
+        symbol: q.shape,
         itemStyle: { color: alpha(colour, 0.4), borderWidth: 0 } })),
       itemStyle: { color: alpha(colour, 0.2), borderWidth: 0 },
       emphasis: { focus: "series", itemStyle: { opacity: 0.75 } },
@@ -377,7 +354,7 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     series.push({
       type: "line", name: plan.name, z: 3, symbol: "circle", symbolSize: 10, smooth: false,
       data: best.map((q) => ({ name: q.key, value: [q.tasks, q.score], hover: q.hover,
-        symbol: shapeOf(q), symbolSize: 9,
+        symbol: q.shape, symbolSize: 9,
         itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
         label: labelled?.has(q.key)
           ? { show: true, formatter: modelLabel(q.short || q.label), ...labelPlace(modelLabel(q.short || q.label), along(q.tasks), plotWidth, 12, cost), ...labelStyle(colour) }
