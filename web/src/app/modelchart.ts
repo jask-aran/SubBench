@@ -1,12 +1,15 @@
-import { alpha, mix, token, SEQUENTIAL } from "./tokens";
-import { fittedAxis, labelPlace, labelStyle, palette as look, tooltip, GRID, TEXT } from "./charts";
+import { alpha, mix, token } from "./tokens";
+import { fittedAxis, labelPlace, labelStyle, palette, tooltip, GRID, TEXT } from "./charts";
 // @ts-ignore
-import { duration, integer } from "../lib/format.js";
+import { duration, integer, logTicks, niceTicks } from "../lib/format.js";
 // @ts-ignore
 import { modelLabel, groupAnnotations, curveLabels } from "../lib/labels.js";
 import type { Size } from "./echart";
+import type { Edge3D } from "./names3d";
+// @ts-ignore
+import { terraces } from "../lib/frontier.js";
 
-/* ECharts options for the Models chart: any two axes in 2D, any three in 3D, one engine for both. */
+/* ECharts options for the Models chart: two axes in 2D, three in 3D, one engine for both. */
 
 export type Axis = { title: string; log: boolean; unit?: string; percent?: boolean; higherBetter: boolean };
 export type Row = {
@@ -29,12 +32,10 @@ const fmtFor = (a: Axis) => (v: number) => {
   return Math.abs(v) >= 100 ? String(Math.round(v)) : String(+v.toFixed(1));
 };
 
-const palette = () => ({ ...look(), ramp: SEQUENTIAL.map(token) });
-
 // ---------------------------------------------------------------- 2D
 
 export function option2d(o: {
-  rows: Row[]; axes: [Axis, Axis]; colourAxis?: Axis | null; step: boolean; tiers: boolean; labels: boolean; size: Size;
+  rows: Row[]; axes: [Axis, Axis]; step: boolean; tiers: boolean; labels: boolean; size: Size;
   /** The reader's limits on a plotted measure: drawn as a dashed line at the value, on axis 0 (across) or 1 (up). */
   limits?: Array<{ axis: 0 | 1; value: number; label: string }>;
   /** A fitted trend, as points along the across axis, and its label. */
@@ -42,7 +43,7 @@ export function option2d(o: {
 }) {
   const p = palette();
   const [ax, ay] = o.axes;
-  const top = o.colourAxis ? GRID.top + 48 : GRID.top;
+  const top = GRID.top;
   const live = o.rows; // the dimmed ones too: a limit that moves must not move the axes
   const xAxis = fittedAxis({ side: "x", name: ax.title, values: live.map((r) => r.v[0]), log: ax.log, length: o.size.width - GRID.left - GRID.right, higherBetter: ax.higherBetter, format: fmtFor(ax) });
   const yAxis = fittedAxis({ side: "y", name: ay.title, values: live.map((r) => r.v[1]), log: ay.log, length: o.size.height - top - GRID.bottom, higherBetter: ay.higherBetter, format: fmtFor(ay) });
@@ -99,12 +100,12 @@ export function option2d(o: {
     const named = labelKeys.has(r.key), lead = r.best && !r.dim;
     const text = modelLabel(r.short), at = (place(r.v[0]) - x0) / (x1 - x0);
     return {
-      name: r.key, value: o.colourAxis ? [r.v[0], r.v[1], r.v[2]] : [r.v[0], r.v[1]], hover: r.hover,
+      name: r.key, value: [r.v[0], r.v[1]], hover: r.hover,
       // A diamond and a triangle cover less than a circle of the same width, so they are drawn wider.
       symbol: r.shape, symbolSize: (lead ? 12 : named ? 10 : 8) * (r.shape === "diamond" ? 1.25 : r.shape === "triangle" ? 1.1 : 1),
       itemStyle: {
-        ...(o.colourAxis ? {} : { color: r.colour }),
-        opacity: r.dim ? 0.12 : lead || named || o.colourAxis || !o.step ? 1 : 0.9,
+        color: r.colour,
+        opacity: r.dim ? 0.12 : lead || named || !o.step ? 1 : 0.9,
         borderColor: p.card, borderWidth: lead ? 2 : 1,
       },
       // One name per model; the hover card names every effort level.
@@ -113,24 +114,19 @@ export function option2d(o: {
   };
   // Names that would cover another are hidden; the hover card still names every point.
   const labelled = { labelLayout: { hideOverlap: true } };
-  if (o.colourAxis) {
-    series.push({ type: "scatter", z: 3, data: o.rows.filter((r) => !r.best).map(point), emphasis: { scale: 1.5 }, ...labelled });
-    series.push({ type: "scatter", z: 4, data: o.rows.filter((r) => r.best).map(point), emphasis: { scale: 1.5 }, ...labelled });
-  } else {
-    // One series per model. Its reasoning tiers are joined while the reader points at one of them, or always with `tiers`.
-    const groups = new Map<string, Row[]>();
-    for (const r of o.rows) if (!r.dim) (groups.get(r.group || r.key) ?? groups.set(r.group || r.key, []).get(r.group || r.key)!).push(r);
-    for (const g of groups.values()) {
-      const colour = token(g[0].hue);
-      series.push({ type: "line", z: g.some((r) => r.best) ? 4 : 3, showSymbol: true, showAllSymbol: true, animation: false,
-        data: g.sort((a, b) => a.v[0] - b.v[0]).map(point),
-        lineStyle: { color: colour, width: 1.5, opacity: o.tiers ? 0.3 : 0 },
-        emphasis: { focus: "series", scale: 1.4, lineStyle: { color: colour, width: 2, opacity: 0.9 }, itemStyle: { opacity: 1 } },
-        blur: { lineStyle: { opacity: 0 }, itemStyle: { opacity: 0.15 }, label: { opacity: 0.2 } }, ...labelled });
-    }
-    const dimmed = o.rows.filter((r) => r.dim);
-    if (dimmed.length) series.push({ type: "scatter", z: 1, data: dimmed.map(point) });
+  // One series per model. Its reasoning tiers are joined while the reader points at one of them, or always with `tiers`.
+  const groups = new Map<string, Row[]>();
+  for (const r of o.rows) if (!r.dim) (groups.get(r.group || r.key) ?? groups.set(r.group || r.key, []).get(r.group || r.key)!).push(r);
+  for (const g of groups.values()) {
+    const colour = token(g[0].hue);
+    series.push({ type: "line", z: g.some((r) => r.best) ? 4 : 3, showSymbol: true, showAllSymbol: true, animation: false,
+      data: g.sort((a, b) => a.v[0] - b.v[0]).map(point),
+      lineStyle: { color: colour, width: 1.5, opacity: o.tiers ? 0.3 : 0 },
+      emphasis: { focus: "series", scale: 1.4, lineStyle: { color: colour, width: 2, opacity: 0.9 }, itemStyle: { opacity: 1 } },
+      blur: { lineStyle: { opacity: 0 }, itemStyle: { opacity: 0.15 }, label: { opacity: 0.2 } }, ...labelled });
   }
+  const dimmed = o.rows.filter((r) => r.dim);
+  if (dimmed.length) series.push({ type: "scatter", z: 1, data: dimmed.map(point) });
   // The best line joins the models that nothing beats on both measures.
   const best = o.rows.filter((r) => r.best && !r.dim).sort((a, b) => a.v[0] - b.v[0]);
   if (o.step && best.length > 1) series.push({ type: "line", silent: true, symbol: "none", z: 2, animation: false,
@@ -163,111 +159,138 @@ export function option2d(o: {
     animationDurationUpdate: 0,
     // Scroll to zoom, drag to pan; double-click resets.
     dataZoom: [{ type: "inside", xAxisIndex: 0, filterMode: "none" }, { type: "inside", yAxisIndex: 0, filterMode: "none" }],
-    ...(o.colourAxis ? { visualMap: {
-      type: "continuous", dimension: 2, seriesIndex: series.map((s, i) => (s.type === "scatter" && !s.silent ? i : -1)).filter((i) => i >= 0),
-      min: Math.min(...o.rows.map((r) => r.v[2])), max: Math.max(...o.rows.map((r) => r.v[2])),
-      inRange: { color: o.colourAxis.higherBetter ? p.ramp : [...p.ramp].reverse() }, calculable: true,
-      orient: "horizontal", left: 0, top: 0, itemHeight: 200, itemWidth: 10,
-      text: ["", o.colourAxis.title], textGap: 10, textStyle: { color: p.text, fontFamily: p.sans, fontSize: TEXT.tick },
-      formatter: fmtFor(o.colourAxis),
-    } } : {}),
   };
 }
 
 // ---------------------------------------------------------------- 3D
 
-export const VIEWS3D: Record<string, { alpha: number; beta: number }> = {
-  iso: { alpha: 22, beta: 38 }, front: { alpha: 0, beta: 0 }, side: { alpha: 0, beta: 90 }, top: { alpha: 89, beta: 0 },
-};
+/*
+ * Three measures as terraces: the floor is a limit on each of two measures, and the height is the best score within both.
+ * Each terrace has the colour of the model that wins there, so from above the chart is a map of which model to use.
+ * The heights only rise as the limits loosen, so from the corner of the tightest limits nothing hides anything else: the
+ * camera starts at that corner, and turns no further than the two sides beside it.
+ */
 
-// echarts-gl's axes are linear; a log axis is drawn on log10 values with labels in the data's units.
+const STEPS = 48, BOX = { side: 125, height: 80 };
+const DURATIONS = [1, 2, 5, 10, 30, 60, 120, 300, 600, 1800, 3600, 7200, 18000, 43200, 86400];
 const lg = (a: Axis) => (v: number) => (a.log ? Math.log10(v) : v);
 
+const tickText = (a: Axis) => (v: number) => a.unit === "duration" ? (v < 60 ? `${v}s` : v < 3600 ? `${v / 60}m` : `${v / 3600}h`) : fmtFor(a)(v);
+
+type Range = { lo: number; hi: number; ticks: number[] };
+function range3d(a: Axis, values: number[], room: number): Range {
+  const f = lg(a), lo = Math.min(...values), hi = Math.max(...values), pad = (f(hi) - f(lo)) * 0.04 || 0.1;
+  const [from, to] = [f(lo) - pad, f(hi) + pad];
+  let ticks: number[] = a.log ? a.unit === "duration" ? DURATIONS : logTicks(10 ** from, 10 ** to, room) : niceTicks(from, to, room);
+  ticks = ticks.filter((t) => f(t) >= from && f(t) <= to);
+  return { lo: from, hi: to, ticks };
+}
+
+/** Where the camera may go, from the corner of the tightest limits. */
+export function camera3d(axes: Array<{ higherBetter: boolean }>) {
+  const [a, b] = axes;
+  const corner = a.higherBetter ? (b.higherBetter ? 135 : 45) : (b.higherBetter ? -135 : -45);
+  const facing = b.higherBetter ? 180 * Math.sign(corner) : 0; // square on to the first measure
+  return { corner, views: { angle: { alpha: 32, beta: corner }, first: { alpha: 0, beta: facing }, second: { alpha: 0, beta: a.higherBetter ? 90 : -90 }, above: { alpha: 90, beta: facing } } };
+}
+
 export function option3d(o: {
-  size?: Size;
-  rows: Row[]; axes: [Axis, Axis, Axis]; labels: boolean; selected: string | null; view: string;
-  surface?: { a: number[]; b: number[]; z: Array<Array<number | null>> } | null;
-  probe?: { a: number; b: number; z: number | null; a0: number; b0: number } | null;
-  lines?: Array<{ colour: string; dash: boolean; points: number[][] }>;
+  size: Size; rows: Row[];
+  /** Two measures on the floor and the score. */
+  axes: [Axis, Axis, Axis];
+  labels: boolean; selected: string | null; surface: boolean;
+  /** The reader's limits on the two floor measures: the terraces end there. */
+  limits?: [number | null, number | null];
 }) {
   const p = palette();
-  const [ax, ay, az] = o.axes;
-  const [fx, fy, fz] = o.axes.map(lg);
-  const zFloor = Math.min(...o.rows.map((r) => fz(r.v[2])));
-  const labelColour = (r: Row) => mix(token(r.hue), p.ink, 0.25);
-  const axis = (a: Axis) => ({
-    type: "value", name: a.title, scale: true,
-    nameTextStyle: { color: p.ink, fontFamily: p.sans, fontSize: TEXT.title },
-    axisLabel: { textStyle: { color: p.text, fontFamily: p.sans, fontSize: TEXT.tick }, formatter: (v: number) => fmtFor(a)(a.log ? 10 ** v : v) },
-    axisLine: { lineStyle: { color: alpha(p.ink, 0.25) } }, axisTick: { show: false },
-    splitLine: { lineStyle: { color: alpha(p.ink, 0.08) } }, splitArea: { show: false },
-    axisPointer: { lineStyle: { color: alpha(p.ink, 0.6) }, label: { formatter: (v: number) => fmtFor(a)(a.log ? 10 ** Number(v) : Number(v)),
-      textStyle: { color: p.ink, backgroundColor: p.pop, fontFamily: p.sans } } },
-  });
-  const item = (r: Row) => ({
-    id: r.key, name: "", value: [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], hover: r.hover,
-    symbol: r.shape,
-    itemStyle: { color: r.colour, opacity: r.dim ? 0.12 : r.best ? 1 : 0.75, borderColor: r.best ? p.ink : "transparent", borderWidth: r.best ? 1 : 0 },
-  });
+  const [ax, ay, az] = o.axes, [fx, fy, fz] = o.axes.map(lg);
+  const [x, y] = [0, 1].map((k) => range3d(o.axes[k], o.rows.map((r) => r.v[k]), 7));
+  const tall = range3d(az, o.rows.map((r) => r.v[2]), 6);
+  const step = tall.ticks.length > 1 ? tall.ticks[1] - tall.ticks[0] : 1;
+  const z = { ...tall, lo: Math.max(0, Math.floor(tall.lo / step) * step), hi: tall.hi };
+  const at = (r: Row) => [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])];
+  const near = { x: ax.higherBetter ? x.hi : x.lo, y: ay.higherBetter ? y.hi : y.lo };
+  const far = { x: ax.higherBetter ? x.lo : x.hi, y: ay.higherBetter ? y.lo : y.hi };
+  const live = o.rows.filter((r) => !r.dim);
   const series: any[] = [];
+
+  // The room: a grid on the floor at the ticks, and the score's lines on the two far walls.
+  const line = (data: number[][], opacity: number, width = 1) => series.push({ type: "line3D", silent: true, data, lineStyle: { color: alpha(p.ink, opacity), width } });
+  for (const t of x.ticks) line([[fx(t), y.lo, z.lo], [fx(t), y.hi, z.lo]], 0.1);
+  for (const t of y.ticks) line([[x.lo, fy(t), z.lo], [x.hi, fy(t), z.lo]], 0.1);
+  for (const t of z.ticks) line([[near.x, far.y, t], [far.x, far.y, t], [far.x, near.y, t]], 0.1);
+  line([[far.x, near.y, z.lo], [near.x, near.y, z.lo], [near.x, far.y, z.lo]], 0.35, 1.5);
+
+  let shown = live;
+  const lift = o.surface ? (z.hi - z.lo) * 0.025 : 0; // a mark stands on its terrace, not half inside it
   if (o.surface) {
-    const data: any[] = [];
-    o.surface.b.forEach((b, j) => o.surface!.a.forEach((a, i) => data.push([fx(a), fy(b), o.surface!.z[j][i] === null ? "-" : fz(o.surface!.z[j][i] as number)])));
-    series.push({ type: "surface", silent: true, data, shading: "color", wireframe: { show: true, lineStyle: { color: alpha(p.ink, 0.12), width: 1 } },
-      itemStyle: { opacity: 0.45 }, dataShape: [o.surface.b.length, o.surface.a.length] });
-  }
-  for (const l of o.lines ?? []) series.push({ type: "line3D", silent: true, data: l.points.map((q) => [fx(q[0]), fy(q[1]), fz(q[2])]),
-    lineStyle: { color: token(l.colour), width: 3, opacity: l.dash ? 0.7 : 1 } });
-  // echarts-gl draws a whole series with one shape, so each shape is a series.
-  const byShape = (rows: Row[]) => [...new Set(rows.map((r) => r.shape))].map((shape) => ({ symbol: shape, rows: rows.filter((r) => r.shape === shape) }));
-  for (const { symbol, rows } of byShape(o.rows.filter((r) => !r.best))) series.push({ type: "scatter3D", symbol, data: rows.map(item), symbolSize: 7,
-    emphasis: { itemStyle: { color: p.ink }, label: { show: false } } });
-  const ringed = o.rows.filter((r) => (r.mine || r.pinned || r.fit) && !r.dim);
-  if (ringed.length) series.push({ type: "scatter3D", silent: true, symbol: "circle", symbolSize: 20,
-    data: ringed.map((r) => [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])]), itemStyle: { color: "rgba(0,0,0,0)", borderColor: p.ink, borderWidth: 2 } });
-  // Stems: each best trade-off dropped to the floor, which is what places it in depth.
-  for (const r of o.rows.filter((row) => row.best && !row.dim)) {
-    series.push({ type: "line3D", silent: true, data: [[fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], [fx(r.v[0]), fy(r.v[1]), zFloor]],
+    const cells = terraces(live.map(at), { steps: STEPS, a: [x.lo, x.hi], b: [y.lo, y.hi], up: [ax.higherBetter, ay.higherBetter] });
+    const wide = (x.hi - x.lo) / STEPS, deep = (y.hi - y.lo) / STEPS;
+    const caps = (o.limits ?? [null, null]).map((v, k) => (v === null ? null : lg(o.axes[k])(v)));
+    const inside = (edge: number, cap: number | null, higher: boolean, size: number) => cap === null || (higher ? edge + size > cap : edge < cap);
+    const won = new Set<number>(), data: any[] = [];
+    const chosen = live.some((r) => r.key === o.selected) ? o.selected : null;
+    cells.forEach((column: number[], i: number) => column.forEach((n, j) => {
+      const left = x.lo + i * wide, front = y.lo + j * deep;
+      if (n < 0 || !inside(left, caps[0], ax.higherBetter, wide) || !inside(front, caps[1], ay.higherBetter, deep)) return;
+      won.add(n);
+      const r = live[n], colour = mix(r.colour, p.card, chosen && chosen !== r.key ? 0.75 : 0.12);
+      data.push({ id: r.key, value: [left + wide / 2, front + deep / 2, fz(r.v[2])], hover: r.hover, itemStyle: { color: colour }, emphasis: { itemStyle: { color: mix(colour, p.ink, 0.25) } } });
+    }));
+    shown = live.filter((_, n) => won.has(n));
+    series.push({ type: "bar3D", data, shading: "lambert", barSize: [BOX.side / STEPS * 1.03, BOX.side / STEPS * 1.03], label: { show: false }, emphasis: { label: { show: false } }, animation: false });
+  } else {
+    // Without the terraces a point has no ground of its own, so the best ones stand on a stem.
+    for (const r of live.filter((row) => row.best)) series.push({ type: "line3D", silent: true, data: [at(r), [fx(r.v[0]), fy(r.v[1]), z.lo]],
       lineStyle: { color: alpha(r.colour, r.key === o.selected ? 1 : 0.45), width: r.key === o.selected ? 3 : 1.5 } });
+    shown = o.rows;
   }
-  if (o.probe) {
-    const q = o.probe;
-    series.push({ type: "line3D", silent: true, lineStyle: { color: alpha(p.ink, 0.75), width: 2 },
-      data: [[fx(q.a0), fy(q.b0), zFloor], [fx(q.a), fy(q.b0), zFloor], [fx(q.a), fy(q.b), zFloor], [fx(q.a0), fy(q.b), zFloor], [fx(q.a0), fy(q.b0), zFloor]] });
-    if (q.z !== null) series.push({ type: "line3D", silent: true, lineStyle: { color: p.ink, width: 4 },
-      data: [[fx(q.a), fy(q.b), zFloor], [fx(q.a), fy(q.b), fz(q.z)]] });
-  }
-  for (const { symbol, rows } of byShape(o.rows.filter((r) => r.best))) series.push({ type: "scatter3D", symbol, data: rows.map(item), symbolSize: 12,
-    emphasis: { itemStyle: { color: p.ink } } });
+  // echarts-gl draws a whole series with one shape and one size.
+  const groups = new Map<string, Row[]>();
+  for (const r of shown) { const id = `${r.shape}|${o.surface ? 8 : r.best ? 12 : 7}`; (groups.get(id) ?? groups.set(id, []).get(id)!).push(r); }
+  for (const [id, rows] of groups) series.push({ type: "scatter3D", symbol: id.split("|")[0], symbolSize: Number(id.split("|")[1]), label: { show: false },
+    emphasis: { itemStyle: { color: p.ink }, label: { show: false } },
+    data: rows.map((r) => ({ id: r.key, name: "", value: [at(r)[0], at(r)[1], at(r)[2] + lift], hover: r.hover,
+      // On a terrace of its own colour a mark is light.
+      itemStyle: { color: o.surface ? p.ink : r.colour, opacity: r.dim ? 0.12 : 1 } })) });
+  const ringed = shown.filter((r) => (r.pinned || r.fit || (!o.surface && r.mine)) && !r.dim);
+  if (ringed.length) series.push({ type: "scatter3D", silent: true, symbol: "circle", symbolSize: 20, data: ringed.map((r) => [at(r)[0], at(r)[1], at(r)[2] + lift]), itemStyle: { color: "rgba(0,0,0,0)", borderColor: p.ink, borderWidth: 2 } });
+
   // One name per model, the most important first: names3d.ts gives each a free place, and leaves out a name with none.
-  const candidates: Row[] = groupAnnotations(
-    o.rows.filter((r) => (r.named || r.fit) && !r.dim),
-    (r: Row) => r.group || r.key,
-    (a: Row, b: Row) => Number(!!a.fit) - Number(!!b.fit) || Number(!!a.mine) - Number(!!b.mine) || a.v[2] - b.v[2],
-  ).sort((a: Row, b: Row) => Number(!!b.fit) - Number(!!a.fit) || Number(!!b.mine) - Number(!!a.mine) || b.v[2] - a.v[2]);
-  const names = o.labels ? candidates.slice(0, 14).map((r: Row) => ({ at: [fx(r.v[0]), fy(r.v[1]), fz(r.v[2])], text: modelLabel(r.short), colour: labelColour(r), halo: p.card, font: `600 ${TEXT.label}px ${p.sans}` })) : [];
-  const view = VIEWS3D[o.view] ?? VIEWS3D.iso;
-  // The camera sees a fixed angle up and down, so the box fills the same part of any height. A narrow chart needs more distance.
-  const fit = o.size ? Math.max(1, 1.35 * o.size.height / o.size.width) : 1;
+  const weight = (r: Row) => (r.fit ? 4 : 0) + (r.pinned ? 2 : 0) + (r.mine ? 1 : 0);
+  const named = o.labels ? (groupAnnotations(shown.filter((r) => (o.surface || r.named || r.fit) && !r.dim), (r: Row) => modelLabel(r.short),
+    (a: Row, b: Row) => weight(a) - weight(b) || a.v[2] - b.v[2]) as Row[]).sort((a, b) => weight(b) - weight(a) || b.v[2] - a.v[2]).slice(0, 14) : [];
+  const font = `600 ${TEXT.label}px ${p.sans}`;
+  const names = named.map((r) => ({ at: at(r) as [number, number, number], text: modelLabel(r.short), colour: mix(token(r.hue), p.ink, 0.35), halo: p.card, font }));
+  // With terraces the floor is a limit, so its titles say so.
+  const limit = (a: Axis) => o.surface ? `${a.higherBetter ? "Min" : "Max"} ${/^[A-Z][a-z]/.test(a.title) && a.unit ? a.title[0].toLowerCase() + a.title.slice(1) : a.title}` : a.title;
+  const look = { colour: p.text, ink: p.ink, halo: p.card, font: `400 ${TEXT.tick}px ${p.sans}`, titleFont: `600 ${TEXT.title}px ${p.sans}` };
+  const edges: Edge3D[] = [
+    { ...look, title: limit(ax), from: [x.lo, near.y, z.lo], to: [x.hi, near.y, z.lo], inner: [x.lo, far.y, z.lo], ticks: x.ticks.map((t) => ({ at: [fx(t), near.y, z.lo], text: tickText(ax)(t) })) },
+    { ...look, title: limit(ay), from: [near.x, y.lo, z.lo], to: [near.x, y.hi, z.lo], inner: [far.x, y.lo, z.lo], ticks: y.ticks.map((t) => ({ at: [near.x, fy(t), z.lo], text: tickText(ay)(t) })) },
+    { ...look, title: az.title, up: true, corners: [[near.x, far.y], [far.x, near.y]], from: [near.x, far.y, z.lo], to: [near.x, far.y, z.hi], inner: [near.x, near.y, z.lo],
+      ticks: z.ticks.map((t) => ({ at: [near.x, far.y, t], text: fmtFor(az)(t) })) },
+  ];
+  const { corner, views } = camera3d([ax, ay]);
+  // The box fits the chart at any shape: its diagonal across, and its height with the floor below it.
+  const size = Math.round(Math.max(182, 265 * o.size.height / o.size.width));
+  const axis = (r: Range) => ({ type: "value", min: r.lo, max: r.hi });
   return {
-    names,
+    names, edges,
     backgroundColor: "transparent", textStyle: { fontFamily: p.sans }, tooltip: tooltip(p),
-    xAxis3D: axis(ax), yAxis3D: axis(ay), zAxis3D: axis(az),
-    grid3D: {
-      boxWidth: 125, boxDepth: 125, boxHeight: 85, top: 0,
-      environment: "none", light: { main: { intensity: 1.1 }, ambient: { intensity: 0.4 } },
-      axisPointer: { show: true, lineStyle: { color: alpha(p.ink, 0.5) } },
-      viewControl: { projection: "perspective", alpha: view.alpha, beta: view.beta, distance: Math.round(245 * fit), minDistance: 110, maxDistance: 520,
+    xAxis3D: axis(x), yAxis3D: axis(y), zAxis3D: axis(z),
+    grid3D: { show: false,
+      boxWidth: BOX.side, boxDepth: BOX.side, boxHeight: BOX.height, top: 0, environment: "none", axisPointer: { show: false },
+      // The light comes from one side of the corner, so the tops, the left faces and the right faces are three tones.
+      light: { main: { intensity: 0.75, alpha: 55, beta: corner + 30 }, ambient: { intensity: 0.5 } },
+      viewControl: { projection: "orthographic", orthographicSize: size, minOrthographicSize: 70, maxOrthographicSize: size, ...views.angle, center: [0, -8, 0],
+        minAlpha: 0, maxAlpha: 90, minBeta: corner - 45, maxBeta: corner + 45,
         // No inertia: the box turns exactly as far as the pointer moves and stops when it stops.
-        damping: 0, rotateSensitivity: 1, zoomSensitivity: 1, panSensitivity: 1, animation: true, animationDurationUpdate: 650 },
-      axisLine: { lineStyle: { color: alpha(p.ink, 0.25) } },
+        damping: 0, rotateSensitivity: 1, zoomSensitivity: 1, panSensitivity: 0, animation: true, animationDurationUpdate: 500 },
     },
-    ...(o.surface ? { visualMap: { show: false, seriesIndex: 0, dimension: 2, min: Math.min(...o.surface.z.flat().filter((v): v is number => v !== null).map(fz)),
-      max: Math.max(...o.surface.z.flat().filter((v): v is number => v !== null).map(fz)), inRange: { color: p.ramp } } } : {}),
     series,
   };
 }
-
 // ---------------------------------------------------------------- plans
 
 /* How much work each plan gets done on one benchmark: x is tasks per week (the plan's weekly API-equivalent value over

@@ -6,7 +6,7 @@ import { XIcon, GripVerticalIcon, RotateCcwIcon, SquareCheckIcon, SquareIcon } f
 import { Figure, ShareMenu, Tools, type Shared } from "../app/figure";
 import { hoverHTML, RESOURCE_FORMAT } from "../app/charts";
 import { EChart, type ChartApi } from "../app/echart";
-import { option2d, option3d, VIEWS3D, type Row } from "../app/modelchart";
+import { option2d, option3d, camera3d, type Row } from "../app/modelchart";
 import { loadFrontier, loadReports, personal } from "../app/data";
 import { measuredPlans, covers as coversPlan, pointKey, pointLabel, type Plan } from "../app/plans";
 import { Segmented, Input, Swatch } from "../conduit/ui/controls";
@@ -18,17 +18,17 @@ import { modelLabel } from "../lib/labels.js";
 // @ts-ignore
 import { price, duration, integer, score as fmtScore, shortDate } from "../lib/format.js";
 // @ts-ignore
-import { points as metricPoints, availableResources, RESOURCES, tasksPerEntitlement, baseKey, AXIS_RESOURCES, axisKind, higherIsBetter, axisIsLog, axisValue, scoreLookup, paretoN, attainmentGridBy, bestWithinBy, sourceOf } from "../lib/frontier.js";
+import { points as metricPoints, availableResources, RESOURCES, tasksPerEntitlement, baseKey, AXIS_RESOURCES, axisKind, higherIsBetter, axisIsLog, axisValue, scoreLookup, paretoN, rankCorrelation, sourceOf } from "../lib/frontier.js";
 
 // The fewest models that make a chart worth drawing. A measure that shares fewer with the plotted ones is greyed.
 const FEW = 5;
 
 /*
  * Models: every public benchmark in one chart. Y is always a benchmark's score. X is what a task on that benchmark costs,
- * takes or uses, a plan's tasks a week, or another benchmark. Z is a third measure, as colour or depth. So each view has a
- * score in it, and a cost always comes from the same runs as the score beside it. The best trade-offs are the models
+ * takes or uses, a plan's tasks a week, or another benchmark. Z is a third measure, which makes the chart 3D. So each view has a
+ * score in it, and a cost always comes from the same runs as the score beside it. Two measures are flat; a third makes the chart 3D. The best trade-offs are the models
  * nothing beats on every chosen measure at once. The limits (cost, time, score) fade what is out of reach and ring the
- * best model inside them; in 3D they draw the budget box under the best-within-budget surface.
+ * best model inside them; in 3D the terraces end at them.
  */
 
 type Mode = "model" | "agent";
@@ -61,14 +61,12 @@ function Models() {
   // What the reader asked for on X and Z. A benchmark without it shows another measure, and the next one that has it
   // shows it again, so a reader can go through the benchmarks on one X.
   const [wantX, setX] = createSignal(asX !== "score" ? asX : asY !== "score" && !asY.startsWith("lens:") ? asY : "res:cost");
-  const [wantZ, setZ] = createSignal(params.get("z") === "score" ? NONE : params.get("z") || NONE);
+  const [wantZ, setZ] = createSignal(params.get("z") === "score" ? NONE : params.get("z") ?? (params.has("x") || params.has("y") ? NONE : "res:time"));
   const [log, setLog] = createSignal(true);
   const [tiers, setTiers] = createSignal(false);
   const [labels, setLabels] = createSignal(true);
   const [bestOnly, setBestOnly] = createSignal(false);
-  // Three axes draw flat by default: x and y as chosen, the third as colour. Orbit is the true 3D view, opt-in.
-  const [orbit, setOrbit] = createSignal(params.get("orbit") !== "0");
-  const [surface, setSurface] = createSignal(params.get("surface") === "1");
+  const [surface, setSurface] = createSignal(params.get("surface") !== "0");
   const [chartApi, setChartApi] = createSignal<ChartApi | null>(null);
   const [dragging, setDragging] = createSignal<string | null>(null);
   const [search, setSearch] = createSignal("");
@@ -106,7 +104,7 @@ function Models() {
     : [...against(), ...benchmarks()].flatMap((g) => g.items).find((item) => item.value !== onY())?.value ?? "res:cost");
   const zAxis = createMemo(() => wantZ() && wantZ() !== xAxis() && (!index() || has(wantZ())) ? wantZ() : NONE);
   createEffect(() => {
-    const q = new URLSearchParams({ ...(mode() === "agent" ? { mode: "agent" } : {}), ...(viaPlans() ? { price: "plan" } : {}), lens: lens(), x: xAxis(), y: yAxis(), ...(zAxis() ? { z: zAxis() } : {}), ...(zAxis() && !orbit() ? { orbit: "0" } : {}), ...(zAxis() && orbit() && surface() ? { surface: "1" } : {}) });
+    const q = new URLSearchParams({ ...(mode() === "agent" ? { mode: "agent" } : {}), ...(viaPlans() ? { price: "plan" } : {}), lens: lens(), x: xAxis(), y: yAxis(), ...(zAxis() ? { z: zAxis() } : {}), ...(zAxis() && !surface() ? { surface: "0" } : {}) });
     history.replaceState(null, "", `${location.pathname}?${q}`);
   });
 
@@ -179,44 +177,8 @@ function Models() {
       plans().length && !plansFor(row.p.entity).length ? "no measured plan" : null].filter(Boolean).join(" · "));
   };
 
-  // ---- surface: two "less is better" resources and one score
-  const surfaceAxes = createMemo(() => {
-    if (!is3d()) return null;
-    const lower = axes().map((a, k) => ({ a, k })).filter(({ a }) => !higherIsBetter(a) && axisIsLog(a) && !isPlanAxis(a));
-    const upper = axes().map((a, k) => ({ a, k })).filter(({ a }) => higherIsBetter(a));
-    return lower.length === 2 && upper.length === 1 ? { a: lower[0], b: lower[1], s: upper[0] } : null;
-  });
-  const span = (k: number): [number, number] => {
-    const vs = items().map((r: any) => r.v[k]);
-    return vs.length ? [Math.min(...vs), Math.max(...vs)] : [1, 10];
-  };
-  // The budget box on the floor: the reader's limits on the two floor measures, when both are set.
-  const caps = createMemo(() => {
-    const s = surfaceAxes();
-    if (!s) return null;
-    const a = limitValue(s.a.a), b = limitValue(s.b.a);
-    return a !== null && b !== null ? { a, b } : null;
-  });
-  const probe = createMemo(() => {
-    const s = surfaceAxes(), c = caps();
-    if (!s || !c) return null;
-    return bestWithinBy(items(), (r: any) => r.v[s.a.k], (r: any) => r.v[s.b.k], (r: any) => r.v[s.s.k], c.a, c.b);
-  });
-
-  // The surface grid depends on the points and axes only, so moving a budget slider never recomputes it.
-  const grid = createMemo(() => {
-    const s = surfaceAxes();
-    if (!s || !surface() || !orbit()) return null;
-    const g = attainmentGridBy(items(), (r: any) => r.v[s.a.k], (r: any) => r.v[s.b.k], (r: any) => r.v[s.s.k], { steps: 28 });
-    return g && {
-      a: Array.from({ length: g.steps + 1 }, (_, i) => g.aAt(i)), b: Array.from({ length: g.steps + 1 }, (_, j) => g.bAt(j)),
-      z: Array.from({ length: g.steps + 1 }, (_, j) => Array.from({ length: g.steps + 1 }, (_, i) => g.cells[i][j]?.v[s.s.k] ?? null)),
-    };
-  });
-
   const scoreK = () => Math.max(0, axes().findIndex((a) => higherIsBetter(a)));
   // ---- the one chart: one engine for 2D and 3D, so changing an axis or the view redraws in place.
-  const flat = () => !is3d() || !orbit();
   const axisMeta = (a: string) => ({ title: title(a), log: logAxis(a), unit: unit(a), percent: isPercent(a), higherBetter: higherIsBetter(a) });
   const rows = createMemo<Row[]>(() => {
     const sk = scoreK();
@@ -249,35 +211,35 @@ function Models() {
 
   const chartOption = (size: { width: number; height: number }) => {
     const r = rows();
-    if (flat()) {
-      const [x, y, z] = axes();
+    if (!is3d()) {
+      const [x, y] = axes();
       return option2d({
-        rows: r, axes: [axisMeta(x), axisMeta(y)], colourAxis: z ? axisMeta(z) : null, size, labels: labels(),
+        rows: r, axes: [axisMeta(x), axisMeta(y)], size, labels: labels(),
         // The staircase reads "nothing above and to the left" only for a cost-like x and a score y, in 2D.
-        step: !z && !higherIsBetter(x) && higherIsBetter(y), tiers: !z && tiers() && mode() === "model" && !agreement(),
-        trend: z ? null : agreement(),
+        step: !higherIsBetter(x) && higherIsBetter(y), tiers: tiers() && mode() === "model" && !agreement(),
+        trend: agreement(),
         limits: LIMITS().flatMap((l) => {
           const v = limitValue(l.key), k = [x, y].indexOf(l.key);
           return v === null || k < 0 ? [] : [{ axis: k as 0 | 1, value: v, label: `${l.floor ? "≥" : "≤"} ${fmtLimit(l.key, v)}` }];
         }),
       });
     }
-    // 3D: Across stays across, Up goes up and the third measure is depth. With a surface, the score goes up and the
-    // two ceilings lie on the floor, whichever shelf each is on. echarts-gl orders its axes across, depth, up.
-    const s = surfaceAxes();
-    const order = s ? [s.a.k, s.b.k, s.s.k] : [0, 2, 1];
-    const c = caps(), pr = probe();
+    // X and Z lie on the floor and the score goes up.
+    const order = [0, 2, 1], cap = (a: string) => LIMITS().some((l) => l.key === a) ? limitValue(a) : null;
     return option3d({
-      size,
-      rows: r.map((row) => ({ ...row, v: order.map((k) => row.v[k]) })), axes: order.map((k) => axisMeta(axes()[k])) as any,
-      labels: labels(), selected: selected(), view: "iso", surface: grid(),
-      probe: s && c ? { a: c.a, b: c.b, z: pr ? pr.v[s.s.k] : null, a0: span(s.a.k)[0], b0: span(s.b.k)[0] } : null,
+      size, rows: r.map((row) => ({ ...row, v: order.map((k) => row.v[k]) })), axes: order.map((k) => axisMeta(axes()[k])) as any,
+      labels: labels(), selected: selected(), surface: surface(), limits: [cap(xAxis()), cap(zAxis())],
     });
+  };
+  // Where the camera buttons turn the chart: each view is named by what it shows across.
+  const cameras = () => {
+    const { views } = camera3d([xAxis(), zAxis()].map((a) => ({ higherBetter: higherIsBetter(a) })));
+    return [["3D", views.angle], [title(xAxis()), views.first], [title(zAxis()), views.second], ["From above", views.above]] as const;
   };
 
   // ---- questions: named views, so a reader starts from a question rather than from empty axes
   type Question = { id: string; title: string;
-    x?: string; y?: string; z?: string; orbit?: boolean; surface?: boolean; needs?: string[] };
+    x?: string; y?: string; z?: string; needs?: string[] };
   // The benchmark from another source that scores the most of this one's models. One from the same source (the parts
   // of an index) agrees with it by construction.
   const otherLens = createMemo(() => {
@@ -299,19 +261,18 @@ function Models() {
   });
   const tokens = () => own().includes("output_tokens") ? "res:output_tokens" : own().includes("total_tokens") ? "res:total_tokens" : own().includes("steps") ? "res:steps" : null;
   const questions = createMemo<Question[]>(() => ([
+    { id: "surface", title: "Cost and time", x: "res:cost", y: "score", z: "res:time", needs: ["cost", "time"] },
     { id: "money", title: "Cost", x: "res:cost", y: "score", needs: ["cost"] },
     { id: "fast", title: "Time", x: "res:time", y: "score", needs: ["time"] },
     ...(tokens() ? [{ id: "tokens", title: tokens() === "res:steps" ? "Steps" : "Tokens",
       x: tokens()!, y: "score" }] : []),
-    { id: "surface", title: "Cost and time", x: "res:cost", y: "score", z: "res:time", orbit: true, surface: true, needs: ["cost", "time"] },
     ...(otherLens() ? [{ id: "agree", title: "Benchmarks",
       x: `lens:${otherLens()}`, y: "score" }] : []),
   ] as Question[]).filter((q) => (!q.needs || q.needs.every((r) => own().includes(r)))));
-  const asked = createMemo(() => questions().find((q) => q.x === xAxis() && (q.z ?? NONE) === zAxis() && (!q.z || orbit() === !!q.orbit)) ?? null);
+  const asked = createMemo(() => questions().find((q) => q.x === xAxis() && (q.z ?? NONE) === zAxis()) ?? null);
   const ask = (q: Question) => {
     if (q.x) setX(q.x);
     setZ(q.z ?? NONE);
-    if (q.z) { setOrbit(!!q.orbit); setSurface(!!q.surface); }
     setSelected(null);
   };
   // ---- your limits: what you will pay, wait and accept, on any chart
@@ -320,7 +281,6 @@ function Models() {
     ...(own().includes("time") ? [{ key: "res:time", label: "Max time per task", floor: false }] : []),
     { key: "score", label: `Min ${meta()?.short_label || meta()?.label || "score"}`, floor: true },
   ]);
-  // Declarations, not arrow constants: the 3D budget box above reads them before this point in the body.
   function limitRange(key: string): [number, number] {
     const vs = base().map((p: any) => key === "res:cost" ? adjustedCost(p) : axisValue(key, p))
       .filter((v: any) => Number.isFinite(v) && (key === "score" || v > 0)) as number[];
@@ -388,8 +348,6 @@ function Models() {
       setX(a);
     } else if (slot === "z") {
       if (xAxis() === a) setX(zAxis());
-      // A new third measure starts as colour: a flat chart reads at a glance, and depth is one click away.
-      if (!zAxis()) setOrbit(false);
       setZ(a);
     }
     setSelected(null); setDragging(null);
@@ -439,12 +397,13 @@ function Models() {
       </span>
     </li>;
   };
-  // Reset goes back to score against cost on the same benchmark, with no limit, filter, search or pin.
+  // Reset goes back to score against cost and time on the same benchmark, with no limit, filter, search or pin.
   const firstX = () => own().includes("cost") ? "res:cost" : xAxis();
-  const changed = () => xAxis() !== firstX() || zAxis() !== NONE || viaPlans() || limited() || hidden().size > 0 || onPlans()
-    || needle() !== "" || pinned().size > 0 || bestOnly() || tiers() || !log() || !labels();
+  const firstZ = () => has("res:time") && xAxis() !== "res:time" ? "res:time" : NONE;
+  const changed = () => xAxis() !== firstX() || zAxis() !== firstZ() || viaPlans() || limited() || hidden().size > 0 || onPlans()
+    || needle() !== "" || pinned().size > 0 || bestOnly() || tiers() || !log() || !labels() || !surface();
   const reset = () => {
-    setX("res:cost"); setZ(NONE); setOrbit(true); setSurface(false); setPriceBasis("api"); setLimitAt({});
+    setX("res:cost"); setZ("res:time"); setSurface(true); setPriceBasis("api"); setLimitAt({});
     setHidden(new Set<string>()); setOnPlans(false); setSearch(""); setPinned(new Set<string>()); setSelected(null);
     setBestOnly(false); setTiers(false); setLog(true); setLabels(true);
   };
@@ -452,6 +411,23 @@ function Models() {
   const counted = (groups: PickGroup[], count: (a: string) => number) => groups.map((g) => ({ ...g, items: g.items.map((item) => ({ ...item, meta: String(count(item.value)) })) }));
   const yGroups = createMemo<PickGroup[]>(() => counted(benchmarks(), withX));
   const xGroups = createMemo<PickGroup[]>(() => counted([...against(), ...benchmarks().map((g) => ({ title: `${g.title} score`, items: g.items.filter((item) => item.value !== onY() && shared(item.value) > 0) })).filter((g) => g.items.length)], shared));
+  // For Z, what says the most beside X and Y comes first. A measure that puts the models in the same order as one on the
+  // chart adds nothing to it, and its row says which.
+  const SAME_ORDER = 0.9;
+  const zGroups = createMemo<PickGroup[]>(() => {
+    const on = [xAxis(), yAxis()], all = xGroups().map((g) => ({ ...g, items: g.items.filter((item) => item.value !== xAxis()) }));
+    const worth = (a: string) => a === "res:cost" ? 3 : a === "res:time" ? 2.5 : a === tokens() ? 1.5 : isPlanAxis(a) ? 1
+      : isBenchmark(a) ? (sourceOf(meta(a.slice(5))) === sourceOf(meta()) ? 0.5 : 1) : 0;
+    const judged = new Map(all.flatMap((g) => g.items).map((item) => {
+      const rows = (base() as any[]).map((p) => [valueOn(item.value, p), ...on.map((a) => valueOn(a, p))]).filter((v) => v.every((n) => n !== null)) as number[][];
+      const alike = on.map((a, k) => ({ a, r: Math.abs(rankCorrelation(rows.map((v) => [v[0], v[k + 1]]))) })).sort((p, q) => q.r - p.r)[0];
+      return [item.value, { score: rows.length < FEW ? 0 : worth(item.value) * (1 - alike.r), follows: rows.length >= FEW && alike.r >= SAME_ORDER ? alike.a : null }];
+    }));
+    const top = all.flatMap((g) => g.items).filter((item) => !judged.get(item.value)!.follows && judged.get(item.value)!.score > 0.1)
+      .sort((p, q) => judged.get(q.value)!.score - judged.get(p.value)!.score).slice(0, 3);
+    return [{ title: "Best with X and Y", items: top }, ...all.map((g) => ({ ...g, items: g.items.filter((item) => !top.includes(item))
+      .map((item) => { const a = judged.get(item.value)!.follows; return a ? { ...item, detail: `Same order as ${inline(a)}` } : item; }) }))].filter((g) => g.items.length);
+  });
   // The Measures pane, open where the window has room for it. A choice to open or shut it is kept.
   const [pane, setPane] = createSignal((() => {
     try { const kept = localStorage.getItem("sb-measures"); if (kept) return kept === "open"; } catch { /* not remembered */ }
@@ -468,16 +444,15 @@ function Models() {
   const figureTitle = () => `${title(yAxis())} vs ${inline(xAxis())}${is3d() ? ` and ${inline(zAxis())}` : ""}`;
   // The labs on the chart. Via plans, each with the plan that pays for its models.
   const labs = createMemo(() => {
-    if (flat() && zAxis()) return [];
     const count = new Map<string, number>();
-    for (const row of items()) { const lab = hasColour(labOf(row.p.entity)) ? labOf(row.p.entity) : "Other"; count.set(lab, (count.get(lab) ?? 0) + 1); }
+    for (const row of items()) { if (is3d() && surface() && !best().has(key(row.p))) continue; const lab = hasColour(labOf(row.p.entity)) ? labOf(row.p.entity) : "Other"; count.set(lab, (count.get(lab) ?? 0) + 1); }
     const via = (lab: string) => [...new Set(items().filter((row: any) => labOf(row.p.entity) === lab).map((row: any) => planOf(row.p.entity)?.name))].join(", ");
     return [...count].sort((a, b) => Number(a[0] === "Other") - Number(b[0] === "Other") || b[1] - a[1])
       .map(([lab]) => ({ label: viaPlans() ? `${lab} via ${via(lab)}` : lab, colour: labColour(lab) as string }));
   });
   const figureSource = () => `Scores and costs: ${sourceOf(meta())}${index()?.bundle?.generated_at ? `, ${shortDate(index()!.bundle.generated_at)}` : ""}`;
   // A 3D chart is taken from the page, at the angle the reader turned it to.
-  const turned = () => !flat();
+  const turned = is3d;
   const shareable = (): Shared => ({ title: figureTitle(), source: figureSource(), option: chartOption, legend: labs(),
     ...(turned() ? { picture: (size, scale) => chartApi()!.picture(size, scale) } : {}) });
 
@@ -498,8 +473,8 @@ function Models() {
         { label: "Model names", on: labels(), toggle: () => setLabels(!labels()) },
         { label: "Log scale", on: log(), toggle: () => setLog(!log()) },
         ...(mode() === "model" && !is3d() ? [{ label: "Join reasoning tiers", on: tiers(), toggle: () => setTiers(!tiers()) }] : []),
-        { label: "Best trade-offs only", on: bestOnly(), toggle: () => setBestOnly(!bestOnly()) },
-        ...(surfaceAxes() && orbit() ? [{ label: "Surface", on: surface(), toggle: () => setSurface(!surface()) }] : []),
+        ...(is3d() ? [{ label: "Terraces", on: surface(), toggle: () => setSurface(!surface()) }] : []),
+        ...(is3d() && surface() ? [] : [{ label: "Best trade-offs only", on: bestOnly(), toggle: () => setBestOnly(!bestOnly()) }]),
       ]} />
       <ShareMenu shared={shareable} /></>}>
       <div class="sb-tabs"><Segmented label="View" size="sm" value={asked()?.id ?? ""} onChange={(id) => { const q = questions().find((x) => x.id === id); if (q) ask(q); }}
@@ -517,19 +492,13 @@ function Models() {
         {slot({ name: "X", slot: "x", children:
           <Picker value={xAxis()} groups={xGroups()} onChoose={(v) => place("x", v)} placeholder="Find a measure" title="X axis" /> })}
         {slot({ name: "Z", slot: "z", children: <>
-          <Picker value={zAxis()} groups={xGroups()} onChoose={(v) => place("z", v)} placeholder="Find a measure" empty="None" title="Z axis" />
+          <Picker value={zAxis()} groups={zGroups()} onChoose={(v) => place("z", v)} placeholder="Find a measure" empty="None" title="Z axis" />
           <Show when={zAxis()}><button type="button" class="sb-icon-button" aria-label="Remove Z" onClick={() => setZ(NONE)}><XIcon /></button></Show></> })}
       </div>
-      <Show when={zAxis() || (axes().includes("res:cost") && plans().length)}>
+      <Show when={axes().includes("res:cost") && plans().length}>
         <div class="sb-tools-group">
-          <Show when={axes().includes("res:cost") && plans().length}>
-            <Segmented label="Cost" size="sm" value={priceBasis()} onChange={(v) => { setPriceBasis(v); setLimitAt({}); }}
-              options={[{ value: "api", label: "API price" }, { value: "plan", label: "Via plans" }]} />
-          </Show>
-          <Show when={zAxis()}>
-            <Segmented label="Z as" size="sm" value={orbit() ? "orbit" : "flat"} onChange={(v) => setOrbit(v === "orbit")}
-              options={[{ value: "flat", label: "Colour" }, { value: "orbit", label: "3D" }]} />
-          </Show>
+          <Segmented label="Cost" size="sm" value={priceBasis()} onChange={(v) => { setPriceBasis(v); setLimitAt({}); }}
+            options={[{ value: "api", label: "API price" }, { value: "plan", label: "Via plans" }]} />
         </div>
       </Show>
       <Show when={changed()}><button type="button" class="sb-chip" onClick={reset}><RotateCcwIcon />Reset</button></Show>
@@ -549,8 +518,10 @@ function Models() {
       <section class="sb-workbench-main" aria-label="Chart">
         <Figure title={figureTitle()} source={figureSource()} legend={<div class="sb-legend">
           <For each={labs()}>{(lab) => <span><i data-dot="" style={{ background: lab.colour }} />{lab.label}</span>}</For>
-          <Show when={flat() && !zAxis() && !higherIsBetter(xAxis()) && higherIsBetter(yAxis())} fallback={<Show when={agreement()} fallback={<span><i data-best="" />Best trade-off</span>}>{(trend) => <span><i data-line="" />Trend, {trend().label}</span>}</Show>}><span><i data-line="" />Best trade-offs</span></Show>
-          <Show when={!flat() && me()?.mine.size}><span><i data-ring="" />In measured usage</span></Show></div>}>
+          <Show when={!is3d()} fallback={<Show when={!surface()}>
+            <span><i data-best="" />Best trade-off</span><Show when={me()?.mine.size}><span><i data-ring="" />In measured usage</span></Show></Show>}>
+            <Show when={higherIsBetter(xAxis())} fallback={<span><i data-line="" />Best trade-offs</span>}>
+              <Show when={agreement()} fallback={<span><i data-best="" />Best trade-off</span>}>{(trend) => <span><i data-line="" />Trend, {trend().label}</span>}</Show></Show></Show></div>}>
         <div class="sb-figure-chart fill">
           <Show when={index()} fallback={<Skeleton />}>
             <Show when={items().length >= 2} fallback={<div class="sb-chart-empty">
@@ -558,10 +529,9 @@ function Models() {
               <EChart option={chartOption} onClick={onClick} label="Models chart" api={setChartApi} />
             </Show>
           </Show>
-          <Show when={is3d() && orbit()}>
+          <Show when={is3d()}>
             <div class="sb-camera" role="group" aria-label="Turn the chart">
-              <For each={[["iso", "Angle"], ["front", "Front"], ["side", "Side"], ["top", "Top"]] as const}>{([v, name]) =>
-                <button type="button" onClick={() => chartApi()?.snap({ ...VIEWS3D[v], distance: 245 })}>{name}</button>}</For>
+              <For each={cameras()}>{([name, view]) => <button type="button" onClick={() => chartApi()?.snap(view)}>{name}</button>}</For>
             </div>
           </Show>
           <Show when={dragging()}>

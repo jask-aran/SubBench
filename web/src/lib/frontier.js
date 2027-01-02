@@ -307,30 +307,43 @@ export function paretoN(items, getters, higher) {
   })).map((row) => row.item);
 }
 
-// The attainment surface over two "less is better" axes: the best score any item reaches within both ceilings.
-export function attainmentGridBy(items, getA, getB, getScore, { steps = 40, rangeA, rangeB } = {}) {
-  const usable = items.filter((p) => getA(p) > 0 && getB(p) > 0 && Number.isFinite(getScore(p)));
-  if (!usable.length) return null;
-  const [a0, a1] = rangeA || [Math.min(...usable.map(getA)), Math.max(...usable.map(getA))];
-  const [b0, b1] = rangeB || [Math.min(...usable.map(getB)), Math.max(...usable.map(getB))];
-  const aAt = (i) => 10 ** (Math.log10(a0) + (Math.log10(a1) - Math.log10(a0)) * (i / steps));
-  const bAt = (j) => 10 ** (Math.log10(b0) + (Math.log10(b1) - Math.log10(b0)) * (j / steps));
-  const cells = [];
-  for (let i = 0; i <= steps; i++) {
-    const row = [];
-    for (let j = 0; j <= steps; j++) row.push(bestWithinBy(usable, getA, getB, getScore, aAt(i), bAt(j)));
-    cells.push(row);
+// The best score within a limit on each of two other measures, as a grid of steps. `points` are [a, b, score] in plotted
+// units. `up` says that more is better on that axis, so its limit is a floor and not a ceiling. Each cell has the number
+// of the winning point, or -1 where no point is within both limits.
+export function terraces(points, { steps = 48, a: [a0, a1], b: [b0, b1], up = [false, false] }) {
+  const cells = Array.from({ length: steps }, () => new Array(steps).fill(-1));
+  const slot = (v, lo, hi) => Math.max(0, Math.min(steps - 1, Math.floor((v - lo) / (hi - lo) * steps)));
+  const beats = (n, m) => m < 0 || points[n][2] > points[m][2];
+  points.forEach((p, n) => {
+    const i = slot(p[0], a0, a1), j = slot(p[1], b0, b1);
+    if (beats(n, cells[i][j])) cells[i][j] = n;
+  });
+  // From the tightest limits to the loosest: a looser limit keeps what a tighter one had.
+  const order = (loose) => Array.from({ length: steps }, (_, k) => loose ? steps - 1 - k : k);
+  const [da, db] = up.map((u) => (u ? 1 : -1));
+  for (const i of order(up[0])) for (const j of order(up[1])) {
+    for (const m of [cells[i + da]?.[j], cells[i][j + db]]) if (m >= 0 && beats(m, cells[i][j])) cells[i][j] = m;
   }
-  return { steps, aAt, bAt, cells };
+  return cells;
 }
 
-export function bestWithinBy(items, getA, getB, getScore, capA, capB) {
-  let best = null;
-  for (const p of items) {
-    if (!(getA(p) <= capA * (1 + 1e-9) && getB(p) <= capB * (1 + 1e-9))) continue;
-    if (!best || getScore(p) > getScore(best) || (getScore(p) === getScore(best) && getA(p) < getA(best))) best = p;
-  }
-  return best;
+// Spearman's rank correlation: 1 or -1 when one measure puts the models in the same order as the other, or its reverse.
+export function rankCorrelation(pairs) {
+  const ranks = (k) => {
+    const order = pairs.map((_, i) => i).sort((x, y) => pairs[x][k] - pairs[y][k]);
+    const out = new Array(pairs.length);
+    for (let i = 0; i < order.length;) {
+      let end = i;
+      while (end + 1 < order.length && pairs[order[end + 1]][k] === pairs[order[i]][k]) end++;
+      for (let n = i; n <= end; n++) out[order[n]] = (i + end) / 2;
+      i = end + 1;
+    }
+    return out;
+  };
+  const x = ranks(0), y = ranks(1), mean = (pairs.length - 1) / 2;
+  let xy = 0, xx = 0, yy = 0;
+  for (let i = 0; i < pairs.length; i++) { xy += (x[i] - mean) * (y[i] - mean); xx += (x[i] - mean) ** 2; yy += (y[i] - mean) ** 2; }
+  return xx && yy ? xy / Math.sqrt(xx * yy) : 0;
 }
 
 // Who publishes a benchmark, from its group: "AA indexes" and "AA benchmarks" are both Artificial Analysis.

@@ -93,7 +93,7 @@ test("the shipped bundle loads, and its headline lenses can be charted", () => {
   }
 });
 
-import { paretoN, axisValue, higherIsBetter, axisIsLog, attainmentGridBy, scoreLookup } from "../web/src/lib/frontier.js";
+import { paretoN, axisValue, higherIsBetter, axisIsLog, terraces, rankCorrelation, scoreLookup } from "../web/src/lib/frontier.js";
 
 test("the best trade-offs follow each axis's direction, in any number of axes", () => {
   const list = [pt("a", 10, 1, 9), pt("b", 30, 2, 1), pt("c", 20, 3, 5), pt("d", 40, 4, 8)];
@@ -132,11 +132,22 @@ test("another benchmark's score joins by model and tier", () => {
   assert.equal(axisValue("lens:b", { entity: { id: "m" }, observation: { score: 1, variant: "low" } }, lookups), 5);
 });
 
-test("the general attainment grid matches the cost-time one", () => {
-  const list = [pt("a", 10, 0.01, 10), pt("b", 50, 1, 100), pt("c", 70, 10, 1000)];
-  const g = attainmentGridBy(list, (p) => p.observation.resources.cost, (p) => p.observation.resources.time, (p) => p.observation.score, { steps: 4 });
-  assert.equal(g.cells[4][4].entity.id, "c");
-  assert.equal(g.cells[0][0].entity.id, "a");
+test("each terrace is the best score within both limits", () => {
+  const points = [[0, 0, 10], [5, 5, 50], [9, 9, 70], [6, 6, 20]];
+  for (const up of [[false, false], [true, false], [false, true], [true, true]]) {
+    const cells = terraces(points, { steps: 10, a: [0, 10], b: [0, 10], up });
+    for (let i = 0; i < 10; i++) for (let j = 0; j < 10; j++) {
+      const inside = points.filter((p) => (up[0] ? p[0] >= i : p[0] <= i) && (up[1] ? p[1] >= j : p[1] <= j));
+      const best = inside.length ? Math.max(...inside.map((p) => p[2])) : null;
+      assert.equal(cells[i][j] < 0 ? null : points[cells[i][j]][2], best, `${up} ${i},${j}`);
+    }
+  }
+});
+
+test("rank correlation reads order, not size, and shares a rank between equal values", () => {
+  assert.equal(rankCorrelation([[1, 10], [2, 1000], [3, 1001]]), 1);
+  assert.equal(rankCorrelation([[1, 3], [2, 2], [3, 1]]), -1);
+  assert.equal(rankCorrelation([[1, 5], [2, 5], [3, 5]]), 0);
 });
 
 import { activePromotion, promotionOf, usualFiveHour, planPrice, valueMultiple, tasksPerDollar, recentCompletedWeekly, typicalWeeklyValue, planWeeklyValue } from "../web/src/lib/plans.js";

@@ -1,4 +1,4 @@
-import { names3D, type Name3D } from "./names3d";
+import { names3D, type Edge3D, type Name3D } from "./names3d";
 import { createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-js";
 
 /*
@@ -43,14 +43,14 @@ async function copyOf(chart: any, size: Size, scale: number): Promise<HTMLCanvas
   return canvas;
 }
 
-// An option may hold `names`, for a 3D chart. ECharts does not know them, so they are taken out before it sees the option.
-const withoutNames = ({ names: _names, ...option }: any) => option;
+// An option may hold `names` and `edges`, for a 3D chart. ECharts does not know them, so they are taken out before it sees the option.
+const withoutNames = ({ names: _names, edges: _edges, ...option }: any) => option;
 
 export type Size = { width: number; height: number };
 
 /** What a page can do to a chart after drawing it. */
 export type ChartApi = {
-  snap: (view: { alpha: number; beta: number; distance?: number }) => void;
+  snap: (view: { alpha: number; beta: number }) => void;
   /** Bring one named series forward and fade the rest; null restores them all. */
   focus: (series: string | null) => void;
   /** The chart as it stands on the page, for a 3D view the reader has turned. */
@@ -66,7 +66,7 @@ export function EChart(props: {
 }) {
   let element!: HTMLDivElement;
   let chart: any;
-  let names: Name3D[] = [], stale = false, labels: ReturnType<typeof names3D>;
+  let names: Name3D[] = [], edges: Edge3D[] = [], stale = false, labels: ReturnType<typeof names3D>;
   const [size, setSize] = createSignal<Size>({ width: 0, height: 0 });
   const [ready, setReady] = createSignal(false);
 
@@ -77,8 +77,8 @@ export function EChart(props: {
     (element as any).__chart = chart;
     chart.on("click", (params: any) => props.onClick?.(params));
     labels = names3D(chart, echarts);
-    chart.on("rendered", () => { if (stale) { stale = false; labels.place(names); } });
-    chart.on("grid3dcamerachanged", () => labels.place(names));
+    chart.on("rendered", () => { if (stale) { stale = false; labels.place(names, edges); } });
+    chart.on("grid3dcamerachanged", () => labels.place(names, edges));
     const observer = new ResizeObserver(() => {
       setSize({ width: element.clientWidth, height: element.clientHeight });
       chart?.resize();
@@ -89,7 +89,7 @@ export function EChart(props: {
     // A 3D view turns to a named angle by animating the camera, not by redrawing the chart.
     props.api?.({
       snap: (view) => chart?.setOption({ grid3D: { viewControl: {
-        alpha: view.alpha, beta: view.beta, ...(view.distance ? { distance: view.distance } : {}),
+        ...view,
         animation: true, animationDurationUpdate: 650, animationEasingUpdate: "cubicInOut" } } }),
       focus: (series) => {
         chart?.dispatchAction({ type: "downplay" });
@@ -108,12 +108,17 @@ export function EChart(props: {
     // (a new axis, a filter, a click) keeps the angle the reader turned it to: echarts-gl writes the camera back into
     // the option as it moves, and that camera is carried into the new option.
     const next = props.option(s);
-    const camera = next?.grid3D ? chart.getOption?.()?.grid3D?.[0]?.viewControl : null;
-    if (camera && Number.isFinite(camera.alpha)) {
-      next.grid3D.viewControl = { ...next.grid3D.viewControl, alpha: camera.alpha, beta: camera.beta,
-        ...(Number.isFinite(camera.distance) ? { distance: camera.distance } : {}), ...(camera.center ? { center: camera.center } : {}) };
+    const before = next?.grid3D ? chart.getOption?.()?.grid3D?.[0]?.viewControl : null, view = next?.grid3D?.viewControl;
+    // A measure that is better the other way has its own corner, so there the angle starts again.
+    if (before && before.minBeta === view.minBeta) {
+      const camera = chart.getModel().getComponent("grid3D").coordinateSystem?.viewGL?.camera;
+      const held = camera ? camera.top - camera.bottom - 1 : 0;
+      // Before its first frame the camera has no size yet.
+      const zoom = held >= before.minOrthographicSize - 1 ? Math.min(1, held / before.maxOrthographicSize) : 1;
+      Object.assign(view, { alpha: before.alpha, beta: before.beta, orthographicSize: view.orthographicSize * zoom });
     }
     names = next?.names ?? [];
+    edges = next?.edges ?? [];
     stale = true;
     chart.setOption(withoutNames(next), { notMerge: true, lazyUpdate: true });
   });
