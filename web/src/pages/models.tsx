@@ -230,7 +230,8 @@ function Models() {
   // Where the camera buttons turn the chart: each view is named by what it shows across.
   const cameras = () => {
     const { views } = camera3d([xAxis(), zAxis()].map((a) => ({ higherBetter: higherIsBetter(a) })));
-    return [["3D", views.angle], [title(xAxis()), views.first], [title(zAxis()), views.second], ["From above", views.above]] as const;
+    const short = (a: string) => title(a).replace(/ per task.*$/, "").replace(/^Tasks per week on /, "");
+    return [["3D", views.angle, "At an angle"], [short(xAxis()), views.first, title(xAxis())], [short(zAxis()), views.second, title(zAxis())], ["Above", views.above, "From above"]] as const;
   };
 
   // ---- questions: named views, so a reader starts from a question rather than from empty axes
@@ -372,6 +373,8 @@ function Models() {
   const fmtList = (row: any) => axes().map((a, k) => axisKind(a) === "resource" || isPlanAxis(a) ? fmtAxis(a, row.v[k])
     : fmtScore(row.v[k], (a === "score" ? meta() : meta(a.slice(5)))?.format, true)).join(" · ");
 
+  // Under its group's name a measure does not say that name again.
+  const shortName = (group: string, label: string) => [group, group.split(" ")[0]].map((name) => label.startsWith(`${name} `) ? label.slice(name.length + 1) : "").find(Boolean) || label;
   // A click puts a benchmark on Y and any other measure on X. The letters put it on the axes that it can have.
   const measureRow = (item: any, colour?: string) => {
     const n = createMemo(() => isBenchmark(item.value) ? withX(item.value) : shared(item.value));
@@ -437,7 +440,11 @@ function Models() {
     </span>;
 
   // The axes, and nothing else: it follows what the reader plots.
-  const figureTitle = () => `${title(yAxis())} vs ${inline(xAxis())}${is3d() ? ` and ${inline(zAxis())}` : ""}`;
+  // Two measures per task say "per task" once: "cost and time per task via plans".
+  const figureTitle = () => {
+    const x = inline(xAxis()), z = is3d() ? inline(zAxis()) : "", [, first, via] = x.match(/^(.*) per task(.*)$/) ?? [], [, second, viaZ] = z.match(/^(.*) per task(.*)$/) ?? [];
+    return `${title(yAxis())} vs ${!z ? x : first && second ? `${first} and ${second} per task${via || viaZ}` : `${x} and ${z}`}`;
+  };
   // The labs on the chart. Via plans, each with the plan that pays for its models.
   const labs = createMemo(() => {
     const count = new Map<string, number>();
@@ -508,13 +515,17 @@ function Models() {
           <For each={[...against(), ...benchmarks()]}>{(group) =>
             <section class="sb-measure-group">
               <h3>{group.title}</h3>
-              <ul><For each={group.items}>{(item) => measureRow(item, planColour(item.value))}</For></ul>
+              <ul><For each={group.items}>{(item) => measureRow({ ...item, short: shortName(group.title, item.label) }, planColour(item.value))}</For></ul>
             </section>}</For>
         </aside>
       </Show>
 
       <section class="sb-workbench-main" aria-label="Chart">
-        <Figure title={figureTitle()} source={figureSource()} legend={<div class="sb-legend">
+        <Figure title={figureTitle()} source={figureSource()} actions={<Show when={is3d()}>
+            <div class="sb-camera" role="group" aria-label="Turn the chart">
+              <For each={cameras()}>{([name, view, full]) => <button type="button" title={full} onClick={() => chartApi()?.snap(view)}>{name}</button>}</For>
+            </div>
+          </Show>} legend={<div class="sb-legend">
           <For each={labs()}>{(item) => <LegendKey item={item} />}</For>
           <Show when={!is3d()} fallback={<Show when={!surface()}>
             <span><i data-best="" />Best trade-off</span><Show when={me()?.mine.size}><span><i data-ring="" />In measured usage</span></Show></Show>}>
@@ -526,11 +537,6 @@ function Models() {
               Fewer than two models have these measures.</div>}>
               <EChart option={chartOption} zoom="xy" plotted={`${onY()} ${xAxis()} ${log()}`} onClick={onClick} label="Models chart" api={setChartApi} />
             </Show>
-          </Show>
-          <Show when={is3d()}>
-            <div class="sb-camera" role="group" aria-label="Turn the chart">
-              <For each={cameras()}>{([name, view]) => <button type="button" onClick={() => chartApi()?.snap(view)}>{name}</button>}</For>
-            </div>
           </Show>
           <Show when={dragging()}>
             <div class="sb-dropzones">

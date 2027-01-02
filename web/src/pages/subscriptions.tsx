@@ -250,12 +250,16 @@ function Subscriptions() {
           <For each={histories()}>{(item) =>
             <article class="sb-inset sb-plan" data-focus={focus() === item.plan.name ? "" : undefined} tabindex="0" {...point(item.plan.name)}>
               <header><h2><Swatch colour={item.plan.colour} />{item.plan.name}</h2><span>{plural(item.count, limit() === "weekly" ? "limit" : "day")} measured</span></header>
-              <p class="sb-plan-value"><span>{money(item.last.value)}<small>{limit() === "weekly" ? "/week" : "/5 hours"}</small></span><Show when={item.change !== null}><span class="sb-badge" title={`From ${money(item.before!.value)}`}>{signed(item.change!)} since {dayMonth(item.before!.date)}</span></Show></p>
-              <p>{shortDate(item.last.date)}<Show when={item.last.promotion}>{(hit) => <>, {hit().promotion.name.toLowerCase()}</>}</Show></p>
-              <dl>
-                <div><dt>Lowest, {dayMonth(item.low.date)}</dt><dd>{money(item.low.value)}</dd></div>
-                <div><dt>Highest, {dayMonth(item.high.date)}</dt><dd>{money(item.high.value)}</dd></div>
-              </dl>
+              <div class="sb-plan-body">
+                <div class="sb-plan-lead">
+                  <p class="sb-plan-value"><span>{money(item.last.value)}<small>{limit() === "weekly" ? "/week" : "/5 hours"}</small></span><Show when={item.change !== null}><span class="sb-badge" title={`From ${money(item.before!.value)}`}>{signed(item.change!)} since {dayMonth(item.before!.date)}</span></Show></p>
+                  <p>{shortDate(item.last.date)}<Show when={item.last.promotion}>{(hit) => <>, {hit().promotion.name.toLowerCase()}</>}</Show></p>
+                </div>
+                <dl>
+                  <div data-at="now"><dt>Lowest, {dayMonth(item.low.date)}</dt><dd>{money(item.low.value)}</dd></div>
+                  <div data-at="end"><dt>Highest, {dayMonth(item.high.date)}</dt><dd>{money(item.high.value)}</dd></div>
+                </dl>
+              </div>
             </article>}</For>
         </section>
       </Show>
@@ -267,23 +271,22 @@ function Subscriptions() {
                 <article class="sb-inset sb-plan" data-focus={focus() === item.plan.name ? "" : undefined} tabindex="0" {...point(item.plan.name)}>
                   <header><h2><Swatch colour={item.plan.colour} />{item.plan.name}</h2>
                     <span>{item.plan.monthly ? `${money(weekPrice(item.plan)!)}/wk · $${item.plan.monthly}/mo` : "Scoped limit"}</span></header>
-                  <div class="sb-plan-values">
-                    <p class="sb-plan-value"><span>{money(item.plan.value)}<small>/week</small></span><Show when={item.plan.multiple}><span class="sb-badge">{times(item.plan.multiple!)}</span></Show></p>
-                    <div>
-                    <Show when={item.usualFiveHour || (item.fiveHour && fiveHourText(item.fiveHour) !== "—")}>
-                      <p class="sb-plan-other" title={item.usualFiveHour ? "Usual value, without the promotion" : fiveHourTitle(item.fiveHour)}>{item.usualFiveHour ? money(item.usualFiveHour) : fiveHourText(item.fiveHour)}<small>/5 hours</small></p></Show>
-                    <p class="sb-plan-other" title="The value per week × 52 ÷ 12">{money(monthValue(item.plan.value))}<small>/month</small></p>
+                  {/* Every card has the same places, so a figure that is not there yet shows a dash and the rest stays in line. */}
+                  <div class="sb-plan-body">
+                    <div class="sb-plan-lead">
+                      <p class="sb-plan-value"><span>{money(item.plan.value)}<small>/week</small></span><Show when={item.plan.multiple}><span class="sb-badge">{times(item.plan.multiple!)}</span></Show></p>
+                      <p title={item.plan.adjusted ? "Measured during a promotion and divided by its factor" : "The median of recent weeks, without weeks in a promotion"}>API equivalent value<Show when={item.plan.machines}>{(n) => <> · {plural(n(), "account")}</>}</Show></p>
                     </div>
+                    <dl>
+                      <div data-at="hours" title={item.usualFiveHour ? "Usual value, without the promotion" : fiveHourTitle(item.fiveHour)}><dt>5 hours</dt><dd>{item.usualFiveHour ? money(item.usualFiveHour) : fiveHourText(item.fiveHour)}</dd></div>
+                      <div data-at="month" title="The value per week × 52 ÷ 12"><dt>Month</dt><dd>{money(monthValue(item.plan.value))}</dd></div>
+                      <div data-at="now" title={item.live ? `${range(item.live)} · from the ${Math.round(item.live.covered_quota_percent ?? 0)}% of the limit measured so far` : "Nothing measured this week yet"}><dt>This week</dt><dd>{item.live ? `≈ ${money(item.live.estimate_usd)}` : "—"}</dd></div>
+                      <Show when={activePromotion(item.plan.provider)}>{(promotion) =>
+                        <div data-at="promotion"><dt><a href={promotion().url} title={`${promotion().name}, until ${until(promotion().to)}`}>Holiday {promotion().factor}×, to {dayMonth(promotion().to)}</a></dt><dd>{money(item.plan.value * promotion().factor)}<Show when={item.plan.multiple}><span class="sb-badge">{times(item.plan.multiple! * promotion().factor)}</span></Show></dd></div>}</Show>
+                      <For each={item.scoped}>{(other) =>
+                        <div data-at="scoped"><dt><Swatch colour={other.colour} />{other.name.split(" · ").slice(1).join(" · ")} limit</dt><dd>{money(other.value)}</dd></div>}</For>
+                    </dl>
                   </div>
-                  <p title={item.plan.adjusted ? "Measured during a promotion and divided by its factor" : "The median of recent weeks, without weeks in a promotion"}>API equivalent value<Show when={item.plan.machines}>{(n) => <> · {plural(n(), "account")}</>}</Show></p>
-                  <dl>
-                    <Show when={item.live}>{(live: any) =>
-                      <div title={`${range(live())} · from the ${Math.round(live().covered_quota_percent ?? 0)}% of the limit measured so far`}><dt>This week, estimate</dt><dd>{money(live().estimate_usd)}</dd></div>}</Show>
-                    <Show when={activePromotion(item.plan.provider)}>{(promotion) =>
-                      <div class="sb-plan-promotion"><dt><a href={promotion().url} title={`${promotion().name}, until ${until(promotion().to)}`}>Holiday {promotion().factor}×, to {dayMonth(promotion().to)}</a></dt><dd>{money(item.plan.value * promotion().factor)}<Show when={item.plan.multiple}><span class="sb-badge">{times(item.plan.multiple! * promotion().factor)}</span></Show></dd></div>}</Show>
-                    <For each={item.scoped}>{(other) =>
-                      <div><dt><Swatch colour={other.colour} />{other.name.split(" · ").slice(1).join(" · ")} limit</dt><dd>{money(other.value)}</dd></div>}</For>
-                  </dl>
                 </article>}</For>
             </Show>
           </Show>

@@ -22,9 +22,9 @@ const sourced = (source: string) => healthState().state === "demo" ? `Demo data,
 export const Tools = (props: { label: string; end?: JSX.Element; children: JSX.Element }) =>
   <div class="sb-tools" role="group" aria-label={props.label}>{props.children}<div class="sb-tools-end">{props.end}</div></div>;
 
-export function Figure(props: { title: string; note?: JSX.Element; legend?: JSX.Element; source: string; label?: string; ref?: HTMLElement | ((el: HTMLElement) => void); children: JSX.Element }) {
+export function Figure(props: { title: string; note?: JSX.Element; actions?: JSX.Element; legend?: JSX.Element; source: string; label?: string; ref?: HTMLElement | ((el: HTMLElement) => void); children: JSX.Element }) {
   return <figure class="sb-figure" ref={props.ref as (el: HTMLElement) => void} aria-label={props.label ?? props.title}>
-    <figcaption class="sb-figure-head"><h2>{props.title}</h2><Show when={props.note}><p>{props.note}</p></Show></figcaption>
+    <figcaption class="sb-figure-head"><div class="sb-figure-title"><h2>{props.title}</h2><Show when={props.note}><p>{props.note}</p></Show></div>{props.actions}</figcaption>
     {props.children}
     <Show when={props.legend}>{props.legend}</Show>
     <div class="sb-figure-source"><span><b>{SITE}</b> · {today()}</span><span>{sourced(props.source)}</span></div>

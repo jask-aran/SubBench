@@ -83,7 +83,10 @@ function placeNames(wanted: Wanted[], lines: number[][][], plot: { width: number
       const crossed = dotted([[x + dx * 12, y + dy * 12], [cx, cy]]).filter(([u, v]) => [...main, ...faint].some(([a, b]) => Math.hypot(a - u, b - v) < 5)).length;
       places.push({ box: dx > 0 ? [cx, cy - 9, cx + w, cy + 9] : [cx - w, cy - 9, cx, cy + 9], cost: 20 + far + crossed * 25, lead });
     }
-    const found = places.filter(({ box }) => clear(box)).map((at) => ({ ...at, cost: at.cost + (covers(at.box, faint) ? 45 : 0) })).sort((a, b) => a.cost - b.cost)[0];
+    // Beside another model's mark a name reads as that model's, so its own mark must be clearly the nearest one.
+    const near = (box: number[], marks: { x: number; y: number }[]) => Math.min(...marks.map(({ x, y }) => Math.hypot(Math.max(box[0] - x, 0, x - box[2]), Math.max(box[1] - y, 0, y - box[3]))));
+    const others = wanted.filter((other) => other !== want).flatMap((other) => other.at);
+    const found = places.filter(({ box }) => clear(box)).map((at) => ({ ...at, cost: at.cost + (covers(at.box, faint) ? 45 : 0) + (near(at.box, others) < Math.min(near(at.box, want.at) + 6, 20) ? 70 : 0) })).sort((a, b) => a.cost - b.cost)[0];
     if (!found) continue;
     taken.push(found.box);
     if (found.spot) { spots.set(found.spot.key, { label: found.spot.label, name: want }); continue; }
