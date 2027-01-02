@@ -191,3 +191,21 @@ test("everyone's model mix replaces the owner's per provider", async () => {
   assert.deepEqual(rows.filter((row) => row.provider === "codex"), [own[1]]);
   assert.deepEqual(mixOfEveryone(own, null), own);
 });
+
+import { valueLines } from "../web/src/lib/value.js";
+
+test("a value line has each confirmed week, then what is not confirmed yet, and the week that runs", () => {
+  const now = Date.parse("2027-01-02T00:00:00Z");
+  const week = (reset_key, tier, estimate_usd, coverage_percent = 100, product = "Max") => ({ provider: "claude", product, window: "weekly", reset_key, tier, estimate_usd, coverage_percent });
+  const windows = [
+    week("2026-11-02T19:00:00Z", "confirmed", 10), week("2026-11-09T19:00:00Z", "likely", 99), week("2026-11-16T19:00:00Z", "confirmed", 11),
+    week("2026-12-21T19:00:00Z", "provisional", 5, 20), week("2026-12-28T19:00:00Z", "provisional", 20),
+    week("2027-01-04T19:00:00Z", "provisional", 22, 30), week("2027-01-04T19:00:00Z", "provisional", 3, 10, "Pro"),
+  ];
+  const { gap, lines } = valueLines({ windows }, "weekly", now);
+  assert.deepEqual(lines.map((line) => line.name), ["Max"]);
+  assert.deepEqual(lines[0].points.map((p) => [p.row.estimate_usd, p.open]), [[10, false], [11, false], [20, true], [22, true]]);
+  assert.equal(lines[0].points.at(-1).at, now);
+  const [, b, c] = lines[0].points;
+  assert.ok(b.at - lines[0].points[0].at <= gap && c.at - b.at > gap, "one week missed joins; five do not");
+});

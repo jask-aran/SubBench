@@ -6,6 +6,7 @@ import { XIcon, GripVerticalIcon, RotateCcwIcon, SquareCheckIcon, SquareIcon } f
 import { Figure, ShareMenu, Tools, type Shared } from "../app/figure";
 import { hoverHTML, RESOURCE_FORMAT } from "../app/charts";
 import { EChart, type ChartApi } from "../app/echart";
+import type { View } from "../app/gestures";
 import { option2d, option3d, camera3d, type Row } from "../app/modelchart";
 import { loadFrontier, loadReports, personal } from "../app/data";
 import { measuredPlans, covers as coversPlan, pointKey, pointLabel, type Plan } from "../app/plans";
@@ -63,7 +64,7 @@ function Models() {
   const [wantX, setX] = createSignal(asX !== "score" ? asX : asY !== "score" && !asY.startsWith("lens:") ? asY : "res:cost");
   const [wantZ, setZ] = createSignal(params.get("z") === "score" ? NONE : params.get("z") ?? (params.has("x") || params.has("y") ? NONE : "res:time"));
   const [log, setLog] = createSignal(true);
-  const [tiers, setTiers] = createSignal(false);
+  const [tiers, setTiers] = createSignal(true);
   const [labels, setLabels] = createSignal(true);
   const [bestOnly, setBestOnly] = createSignal(false);
   const [surface, setSurface] = createSignal(params.get("surface") !== "0");
@@ -209,12 +210,12 @@ function Models() {
     return { r, n, points: [[lo, my + slope * (lo - mx)], [hi, my + slope * (hi - mx)]], label: `r = ${r.toFixed(2)}` };
   });
 
-  const chartOption = (size: { width: number; height: number }) => {
+  const chartOption = (size: { width: number; height: number }, view?: View) => {
     const r = rows();
     if (!is3d()) {
       const [x, y] = axes();
       return option2d({
-        rows: r, axes: [axisMeta(x), axisMeta(y)], size, labels: labels(),
+        rows: r, axes: [axisMeta(x), axisMeta(y)], size, view, labels: labels(),
         // The staircase reads "nothing above and to the left" only for a cost-like x and a score y, in 2D.
         step: !higherIsBetter(x) && higherIsBetter(y), tiers: tiers() && mode() === "model" && !agreement(),
         trend: agreement(),
@@ -401,11 +402,11 @@ function Models() {
   const firstX = () => own().includes("cost") ? "res:cost" : xAxis();
   const firstZ = () => has("res:time") && xAxis() !== "res:time" ? "res:time" : NONE;
   const changed = () => xAxis() !== firstX() || zAxis() !== firstZ() || viaPlans() || limited() || hidden().size > 0 || onPlans()
-    || needle() !== "" || pinned().size > 0 || bestOnly() || tiers() || !log() || !labels() || !surface();
+    || needle() !== "" || pinned().size > 0 || bestOnly() || !tiers() || !log() || !labels() || !surface();
   const reset = () => {
     setX("res:cost"); setZ("res:time"); setSurface(true); setPriceBasis("api"); setLimitAt({});
     setHidden(new Set<string>()); setOnPlans(false); setSearch(""); setPinned(new Set<string>()); setSelected(null);
-    setBestOnly(false); setTiers(false); setLog(true); setLabels(true);
+    setBestOnly(false); setTiers(true); setLog(true); setLabels(true);
   };
   // The same measures in the pickers, each with how many models it shares with the chart.
   const counted = (groups: PickGroup[], count: (a: string) => number) => groups.map((g) => ({ ...g, items: g.items.map((item) => ({ ...item, meta: String(count(item.value)) })) }));
@@ -453,7 +454,7 @@ function Models() {
   const figureSource = () => `Scores and costs: ${sourceOf(meta())}${index()?.bundle?.generated_at ? `, ${shortDate(index()!.bundle.generated_at)}` : ""}`;
   // A 3D chart is taken from the page, at the angle the reader turned it to.
   const turned = is3d;
-  const shareable = (): Shared => ({ title: figureTitle(), source: figureSource(), option: chartOption, legend: labs(),
+  const shareable = (): Shared => ({ title: figureTitle(), source: figureSource(), option: (size) => chartOption(size), legend: labs(),
     ...(turned() ? { picture: (size, scale) => chartApi()!.picture(size, scale) } : {}) });
 
   return <Site page="models" fill>
@@ -526,7 +527,7 @@ function Models() {
           <Show when={index()} fallback={<Skeleton />}>
             <Show when={items().length >= 2} fallback={<div class="sb-chart-empty">
               Fewer than two models have these measures.</div>}>
-              <EChart option={chartOption} onClick={onClick} label="Models chart" api={setChartApi} />
+              <EChart option={chartOption} zoom="xy" plotted={`${onY()} ${xAxis()} ${log()}`} onClick={onClick} label="Models chart" api={setChartApi} />
             </Show>
           </Show>
           <Show when={is3d()}>

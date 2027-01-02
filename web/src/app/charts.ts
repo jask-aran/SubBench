@@ -67,7 +67,9 @@ export function axisLook(side: "x" | "y", p = palette(), left = GRID.left) {
 }
 
 /** An axis that fits its values: the plot is filled by what it shows, with a tick about every 40 px up and 64 px across. */
-export function fittedAxis(o: { side: "x" | "y"; name: string; values: number[]; log: boolean; length: number; higherBetter?: boolean; format: (v: number) => string; left?: number }): any {
+export function fittedAxis(o: { side: "x" | "y"; name: string; values: number[]; log: boolean; length: number; higherBetter?: boolean; format: (v: number) => string; left?: number;
+  /** The part of the axis in view, as fractions of all of it. */
+  view?: [number, number] }): any {
   const look = axisLook(o.side, undefined, o.left);
   const values = o.values.filter((v) => Number.isFinite(v) && (!o.log || v > 0));
   const axis = { ...look, type: o.log ? "log" : "value", name: axisName(o.name, o.side, o.log, o.higherBetter), axisLabel: { ...look.axisLabel, formatter: o.format } };
@@ -77,49 +79,54 @@ export function fittedAxis(o: { side: "x" | "y"; name: string; values: number[];
   if (o.log) {
     const room10 = Math.max(0.06, 0.04 * Math.log10(hi / lo));
     const min = lo / 10 ** room10, max = hi * 10 ** room10;
-    const ticks = logTicks(min, max, room);
-    return { ...axis, min, max, axisTick: { show: false, customValues: ticks }, axisLabel: { ...axis.axisLabel, customValues: ticks } };
+    const [from, to] = (o.view ?? [0, 1]).map((share) => min * (max / min) ** share);
+    const ticks = logTicks(from, to, room);
+    return { ...axis, min: from, max: to, axisTick: { show: false, customValues: ticks }, axisLabel: { ...axis.axisLabel, customValues: ticks } };
   }
   const pad = (hi - lo) * 0.05 || Math.abs(hi) * 0.1 || 1;
   const ticks = niceTicks(lo, hi, room) as number[];
   const step = ticks.length > 1 ? ticks[1] - ticks[0] : pad * 2;
   const tidy = (v: number) => +v.toPrecision(12);
   const min = tidy(Math.floor((lo - pad) / step) * step);
-  return { ...axis, min: lo >= 0 ? Math.max(0, min) : min, max: tidy(Math.ceil((hi + pad) / step) * step), interval: tidy(step) };
+  const ends = [lo >= 0 ? Math.max(0, min) : min, tidy(Math.ceil((hi + pad) / step) * step)];
+  if (!o.view || o.view[1] - o.view[0] > 0.999) return { ...axis, min: ends[0], max: ends[1], interval: tidy(step) };
+  const [from, to] = o.view.map((share) => ends[0] + (ends[1] - ends[0]) * share), near = (niceTicks(from, to, room) as number[]).map(tidy);
+  return { ...axis, min: from, max: to, axisTick: { show: false, customValues: near }, axisLabel: { ...axis.axisLabel, customValues: near } };
 }
 
-export type ValueLine = { name: string; colour: string; provider?: string; points: Array<{ x: number; y: number; hover: string }> };
+/** A point is `open` when its limit still runs or its value is not confirmed: it is drawn hollow. */
+export type ValueLine = { name: string; colour: string; provider?: string; points: Array<{ x: number; y: number; hover: string; open?: boolean }> };
 
-/** Value over time: one line per plan, named at its end. */
-export function optionValue(o: { lines: ValueLine[]; size: { width: number; height: number } }) {
+/** Value over time: one line per plan, named at its end. A line stops where a plan was not measured for longer than `gap`. */
+export function optionValue(o: { lines: ValueLine[]; gap: number; size: { width: number; height: number }; view?: [number, number] }) {
   const p = palette();
   const all = o.lines.flatMap((line) => line.points);
-  const left = 64;
-  // A promotion is a band behind the lines, from the Monday of its first week, because a week is drawn at its Monday.
-  const first = Math.min(...all.map((q) => q.x)), DAY = 86400000;
-  const bands = PROMOTIONS.filter((b: any) => o.lines.some((line) => line.provider === b.provider) && Date.parse(b.to) > first).map((b: any) => {
-    const from = Date.parse(b.from), monday = Math.floor(from / DAY) * DAY - ((new Date(from).getUTCDay() + 6) % 7) * DAY;
-    return { b, from: monday, to: Math.min(Date.parse(b.to), Date.now()) };
-  });
-  const last = Math.max(...all.map((q) => q.x), ...bands.map((band: any) => band.to));
-  const right = o.size.width > 560 ? 132 : GRID.right;
+  const left = 64, right = o.size.width > 560 ? 132 : GRID.right;
+  const start = Math.min(...all.map((q) => q.x)), end = Math.max(...all.map((q) => q.x));
+  const pad = (end - start) * 0.015 || 86400000, [from, to] = [start - pad, end + pad];
+  const [x0, x1] = (o.view ?? [0, 1]).map((share) => from + (to - from) * share);
+  const bands = PROMOTIONS.filter((b: any) => o.lines.some((line) => line.provider === b.provider) && Date.parse(b.to) > x0 && Date.parse(b.from) < x1)
+    .map((b: any) => ({ b, from: Math.max(x0, Date.parse(b.from)), to: Math.min(Date.parse(b.to), x1) }));
   return {
     backgroundColor: "transparent", animationDuration: 250, textStyle: { fontFamily: p.sans },
     grid: { ...GRID, left, right, bottom: 36 }, tooltip: tooltip(p),
-    xAxis: { ...axisLook("x", p), type: "time", max: last, splitLine: { show: false }, axisLabel: { ...axisLook("x", p).axisLabel, formatter: (v: number) => dayMonth(v) } },
+    xAxis: { ...axisLook("x", p), type: "time", min: x0, max: x1, splitLine: { show: false }, axisLabel: { ...axisLook("x", p).axisLabel, formatter: (v: number) => dayMonth(v) } },
     yAxis: fittedAxis({ side: "y", name: "API value of one full limit", values: [0, ...all.map((q) => q.y)], log: false,
       length: o.size.height - GRID.top - 36, left, format: (v) => `$${integer(v)}` }),
     series: o.lines.map((line, index) => {
-      const colour = token(line.colour);
+      const colour = token(line.colour), last = line.points.at(-1);
       return { ...(index || !bands.length ? {} : { markArea: { silent: true, itemStyle: { color: alpha(p.ink, 0.07) },
         label: { color: p.text, fontFamily: p.sans, fontSize: TEXT.tick, position: "insideTopRight", align: "right" },
         data: bands.map(({ b, from, to }: any) => [{ xAxis: from, name: `${b.provider === "claude" ? "Claude" : "ChatGPT"} ${b.name.toLowerCase()}, ${b.factor}×` }, { xAxis: to }]) } }), type: "line", name: line.name, symbol: "circle", symbolSize: 9,
-        data: line.points.map((q) => ({ value: [q.x, q.y], hover: q.hover })),
+        data: line.points.flatMap((q, i) => [
+          ...(i && q.x - line.points[i - 1].x > o.gap ? [{ value: [(q.x + line.points[i - 1].x) / 2, null] }] : []),
+          { value: [q.x, q.y], hover: q.hover, itemStyle: q.open ? { color: p.card, borderColor: colour, borderWidth: 2 } : undefined,
+            label: q === last ? { show: right > GRID.right, position: "right", formatter: line.name, ...labelStyle(colour, { fontSize: TEXT.label, distance: 10 }) } : undefined },
+        ]),
         lineStyle: { color: colour, width: 3 }, itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
-        endLabel: { show: right > GRID.right, formatter: line.name, ...labelStyle(colour, { fontSize: TEXT.label, distance: 10 }) },
         labelLayout: { moveOverlap: "shiftY" },
         emphasis: { focus: "series", lineStyle: { width: 4 } },
-        blur: { lineStyle: { opacity: 0.18 }, itemStyle: { opacity: 0.2 }, endLabel: { opacity: 0.25 } } };
+        blur: { lineStyle: { opacity: 0.25 }, itemStyle: { opacity: 0.3 }, label: { opacity: 0.35 } } };
     }),
   };
 }

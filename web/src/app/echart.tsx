@@ -1,5 +1,6 @@
 import { names3D, type Edge3D, type Name3D } from "./names3d";
-import { createEffect, createSignal, onCleanup, onMount, type JSX } from "solid-js";
+import { boxGestures, flatGestures, FULL, isFull, type View } from "./gestures";
+import { createEffect, createSignal, on, onCleanup, onMount, Show, untrack } from "solid-js";
 
 /*
  * One ECharts instance for a chart that switches between 2D and 3D. ECharts draws the 2D views on canvas and, with
@@ -58,7 +59,11 @@ export type ChartApi = {
 };
 
 export function EChart(props: {
-  option: (size: Size) => any;
+  option: (size: Size, view: View) => any;
+  /** The axes of a flat chart that zoom. */
+  zoom?: "xy" | "x";
+  /** What is plotted. When it changes, the whole chart is in view again. */
+  plotted?: string;
   onClick?: (params: any) => void;
   api?: (api: ChartApi) => void;
   class?: string;
@@ -67,8 +72,13 @@ export function EChart(props: {
   let element!: HTMLDivElement;
   let chart: any;
   let names: Name3D[] = [], edges: Edge3D[] = [], stale = false, labels: ReturnType<typeof names3D>;
+  let flat: ReturnType<typeof flatGestures> | undefined, box: ReturnType<typeof boxGestures> | undefined;
   const [size, setSize] = createSignal<Size>({ width: 0, height: 0 });
   const [ready, setReady] = createSignal(false);
+  const [view, setView] = createSignal<View>(FULL);
+  // A chart has the gestures of what it shows now.
+  const [kind, setKind] = createSignal<"flat" | "box" | null>(null);
+  createEffect(on(() => props.plotted, () => setView(FULL), { defer: true }));
 
   onMount(async () => {
     const echarts = await engine();
@@ -86,11 +96,8 @@ export function EChart(props: {
     observer.observe(element);
     setSize({ width: element.clientWidth, height: element.clientHeight });
     setReady(true);
-    // A 3D view turns to a named angle by animating the camera, not by redrawing the chart.
     props.api?.({
-      snap: (view) => chart?.setOption({ grid3D: { viewControl: {
-        ...view,
-        animation: true, animationDurationUpdate: 650, animationEasingUpdate: "cubicInOut" } } }),
+      snap: (to) => box?.snap(to),
       focus: (series) => {
         chart?.dispatchAction({ type: "downplay" });
         if (series) chart?.dispatchAction({ type: "highlight", seriesName: series });
@@ -100,29 +107,43 @@ export function EChart(props: {
     onCleanup(() => observer.disconnect());
   });
 
+  const use = (next: "flat" | "box" | null) => {
+    if (next === kind()) return;
+    flat?.stop(); box?.stop();
+    flat = next === "flat" ? flatGestures(chart, element, { along: () => props.zoom ?? null, view, setView, pick: (data) => props.onClick?.({ data }) }) : undefined;
+    box = next === "box" ? boxGestures(chart, element) : undefined;
+    setKind(next);
+  };
+
+  let drawn: View = FULL;
   createEffect(() => {
     if (!ready()) return;
-    const s = size();
+    const s = size(), v = view();
     if (!s.width || !s.height) return;
-    // notMerge: a 2D option and a 3D option share nothing, so each replaces the last outright. A 3D chart drawn again
-    // (a new axis, a filter, a click) keeps the angle the reader turned it to: echarts-gl writes the camera back into
-    // the option as it moves, and that camera is carried into the new option.
-    const next = props.option(s);
-    const before = next?.grid3D ? chart.getOption?.()?.grid3D?.[0]?.viewControl : null, view = next?.grid3D?.viewControl;
-    // A measure that is better the other way has its own corner, so there the angle starts again.
-    if (before && before.minBeta === view.minBeta) {
-      const camera = chart.getModel().getComponent("grid3D").coordinateSystem?.viewGL?.camera;
-      const held = camera ? camera.top - camera.bottom - 1 : 0;
-      // Before its first frame the camera has no size yet.
-      const zoom = held >= before.minOrthographicSize - 1 ? Math.min(1, held / before.maxOrthographicSize) : 1;
-      Object.assign(view, { alpha: before.alpha, beta: before.beta, orthographicSize: view.orthographicSize * zoom });
+    // notMerge: a 2D option and a 3D option share nothing, so each replaces the last outright.
+    const next = props.option(s, v);
+    const points = !next?.grid3D && next?.series?.some((one: any) => one.data?.some((data: any) => data?.hover));
+    untrack(() => use(next?.grid3D ? "box" : points ? "flat" : null));
+    if (next?.grid3D) box?.keep(next);
+    if (points) {
+      // gestures.ts points at the marks, so ECharts does not.
+      for (const one of next.series) one.silent = true;
+      next.tooltip = { ...next.tooltip, triggerOn: "none" };
     }
+    if (v !== drawn) next.animation = false;
+    drawn = v;
     names = next?.names ?? [];
     edges = next?.edges ?? [];
     stale = true;
     chart.setOption(withoutNames(next), { notMerge: true, lazyUpdate: true });
+    flat?.redrawn();
   });
 
-  onCleanup(() => chart?.dispose());
-  return <div ref={element} class={props.class ?? "sb-chart"} role="img" aria-label={props.label} />;
+  onCleanup(() => { flat?.stop(); box?.stop(); chart?.dispose(); });
+  return <>
+    <div ref={element} class={props.class ?? "sb-chart"} data-zoom={kind() === "box" ? "box" : props.zoom && !isFull(view()) ? "in" : undefined} role="img" aria-label={props.label} />
+    <Show when={props.zoom && kind() === "flat" && !isFull(view())}>
+      <div class="sb-camera"><button type="button" onClick={() => flat?.reset()}>Reset zoom</button></div>
+    </Show>
+  </>;
 }

@@ -121,6 +121,11 @@ svg.lucide { stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
 .sb-figure-source { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--gap-page); margin-top: var(--space-lg); color: var(--muted-foreground); font: var(--type-row); }
 .sb-figure-source b { color: var(--foreground); font-weight: var(--weight-strong); }
 .sb-chart { width: 100%; }
+/* The pointer's gestures (app/gestures.ts). A finger scrolls the page past a flat chart that is not zoomed in. */
+.sb-chart { touch-action: pan-y; }
+.sb-chart[data-zoom] { cursor: grab; touch-action: none; }
+.sb-chart[data-zoom="box"] { touch-action: pan-y; }
+.sb-chart[data-dragging], .sb-chart[data-dragging] * { cursor: grabbing !important; }
 .sb-chart-empty { display: grid; place-items: center; padding: var(--pad-card); color: var(--muted-foreground); font: var(--type-body); text-align: center; }
 
 .sb-legend { display: flex; flex-wrap: wrap; gap: var(--space-xs) var(--gap-page); margin-top: var(--space-lg); color: var(--chart-text); font: var(--type-row); }

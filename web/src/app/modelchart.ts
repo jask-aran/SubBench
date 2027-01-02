@@ -5,6 +5,7 @@ import { duration, integer, logTicks, niceTicks } from "../lib/format.js";
 // @ts-ignore
 import { modelLabel, groupAnnotations, curveLabels } from "../lib/labels.js";
 import type { Size } from "./echart";
+import { FULL, isFull, type View } from "./gestures";
 import type { Edge3D } from "./names3d";
 // @ts-ignore
 import { terraces } from "../lib/frontier.js";
@@ -35,7 +36,7 @@ const fmtFor = (a: Axis) => (v: number) => {
 // ---------------------------------------------------------------- 2D
 
 export function option2d(o: {
-  rows: Row[]; axes: [Axis, Axis]; step: boolean; tiers: boolean; labels: boolean; size: Size;
+  rows: Row[]; axes: [Axis, Axis]; step: boolean; tiers: boolean; labels: boolean; size: Size; view?: View;
   /** The reader's limits on a plotted measure: drawn as a dashed line at the value, on axis 0 (across) or 1 (up). */
   limits?: Array<{ axis: 0 | 1; value: number; label: string }>;
   /** A fitted trend, as points along the across axis, and its label. */
@@ -43,21 +44,12 @@ export function option2d(o: {
 }) {
   const p = palette();
   const [ax, ay] = o.axes;
-  const top = GRID.top;
+  const top = GRID.top, view = o.view ?? FULL, near = !isFull(view);
   const live = o.rows; // the dimmed ones too: a limit that moves must not move the axes
-  const xAxis = fittedAxis({ side: "x", name: ax.title, values: live.map((r) => r.v[0]), log: ax.log, length: o.size.width - GRID.left - GRID.right, higherBetter: ax.higherBetter, format: fmtFor(ax) });
-  const yAxis = fittedAxis({ side: "y", name: ay.title, values: live.map((r) => r.v[1]), log: ay.log, length: o.size.height - top - GRID.bottom, higherBetter: ay.higherBetter, format: fmtFor(ay) });
+  const xAxis = fittedAxis({ side: "x", name: ax.title, values: live.map((r) => r.v[0]), log: ax.log, length: o.size.width - GRID.left - GRID.right, higherBetter: ax.higherBetter, format: fmtFor(ax), view: view.x });
+  const yAxis = fittedAxis({ side: "y", name: ay.title, values: live.map((r) => r.v[1]), log: ay.log, length: o.size.height - top - GRID.bottom, higherBetter: ay.higherBetter, format: fmtFor(ay), view: view.y });
   const series: any[] = [];
   const labelColour = (r: Row) => mix(token(r.hue), p.ink, 0.25);
-  const namedRows: Row[] = o.labels ? groupAnnotations(
-    // The best fit has a name of its own, drawn last.
-    // A narrow chart has room for the names on the best line only.
-    o.rows.filter((r) => r.named && !r.dim && (r.best || o.size.width > 640) && r.group !== o.rows.find((f) => f.fit)?.group),
-    (r: Row) => modelLabel(r.short),
-    (a: Row, b: Row) => Number(!!a.mine || !!a.pinned) - Number(!!b.mine || !!b.pinned)
-      || Number(!!a.best) - Number(!!b.best) || (ay.higherBetter ? a.v[1] - b.v[1] : b.v[1] - a.v[1]),
-  ) : [];
-
   const place = (v: number) => (ax.log ? Math.log10(Math.max(v, 1e-12)) : v);
   const [x0, x1] = [xAxis.min ?? 0, xAxis.max ?? 1].map(place);
   const plotWidth = o.size.width - GRID.left - GRID.right;
@@ -66,8 +58,18 @@ export function option2d(o: {
   const [y0, y1] = [yAxis.min ?? 0, yAxis.max ?? 1].map(up);
   const plotHeight = o.size.height - top - GRID.bottom;
   const px = (r: Row) => [(place(r.v[0]) - x0) / (x1 - x0) * plotWidth, (1 - (up(r.v[1]) - y0) / (y1 - y0)) * plotHeight];
+  const inView = (r: Row) => { const [x, y] = px(r); return x >= 0 && x <= plotWidth && y >= 0 && y <= plotHeight; };
+  // One name per model. A model on the best line has its name there, whatever its other tiers are. A narrow chart has room
+  // for those only; a chart that is zoomed in has room for everyone's.
+  const namedRows: Row[] = o.labels ? groupAnnotations(
+    o.rows.filter((r) => (r.named || near) && !r.dim && inView(r) && (r.best || near || o.size.width > 640) && r.group !== o.rows.find((f) => f.fit)?.group),
+    (r: Row) => modelLabel(r.short),
+    (a: Row, b: Row) => Number(!!a.best) - Number(!!b.best) || Number(!!a.mine || !!a.pinned) - Number(!!b.mine || !!b.pinned)
+      || (ay.higherBetter ? a.v[1] - b.v[1] : b.v[1] - a.v[1]),
+  ) : [];
   const onLine = o.rows.filter((r) => r.best && !r.dim).sort((a, b) => a.v[0] - b.v[0]).map(px);
   const spots = new Map<string, any>();
+  const leads: Array<{ from: number[]; to: number[]; text: string; colour: string }> = [];
   if (o.step) {
     // The line as points about 6 px apart, which is enough to tell whether a name covers it.
     const line = onLine.flatMap(([x, y], i) => {
@@ -77,21 +79,30 @@ export function option2d(o: {
       return Array.from({ length: n }, (_, k) => [x + (next[0] - x) * k / n, y + (next[1] - y) * k / n]);
     });
     const taken: number[][] = [];
-    const clear = ([l, t, rr, b]: number[]) => l > 0 && rr < plotWidth + GRID.right
+    const clear = ([l, t, rr, b]: number[]) => l > 0 && rr < plotWidth + GRID.right && t > -GRID.top + 20 && b < plotHeight
       && !taken.some((q) => l < q[2] + 4 && rr > q[0] - 4 && t < q[3] && b > q[1]) && !line.some(([x, y]) => x > l - 2 && x < rr + 2 && y > t - 1 && y < b + 1);
     for (const r of [...namedRows].sort((a, b) => Number(b.best) - Number(a.best) || b.v[1] - a.v[1])) {
       const text = modelLabel(r.short), w = text.length * 7.8;
-      const own = r.best ? o.rows.filter((q) => q.best && !q.dim && modelLabel(q.short) === text).sort((a, b) => b.v[1] - a.v[1]) : [r];
+      const own = r.best ? o.rows.filter((q) => q.best && !q.dim && inView(q) && modelLabel(q.short) === text).sort((a, b) => b.v[1] - a.v[1]) : [r];
       const ways = (x: number, y: number) => {
         const upLeft = { box: [x - 8 - w, y - 27, x - 8, y - 9], label: { position: [-2, -12], align: "right", verticalAlign: "middle" } };
         const downRight = { box: [x + 2, y + 9, x + 2 + w, y + 27], label: { position: [8, 24], align: "left", verticalAlign: "middle" } };
         const right = { box: [x + 11, y - 9, x + 11 + w, y + 9], label: { position: "right", distance: 6 } };
         const left = { box: [x - 11 - w, y - 9, x - 11, y + 9], label: { position: "left", distance: 6 } };
         const downLeft = { box: [x - w, y + 9, x, y + 27], label: { position: [5, 23], align: "right", verticalAlign: "middle" } };
-        return r.best ? [upLeft, downRight] : [right, downLeft, downRight, { ...upLeft, label: { position: [-2, -13], align: "right", verticalAlign: "middle" } }, left];
+        return r.best ? [upLeft, downRight, right, left] : [right, downLeft, downRight, { ...upLeft, label: { position: [-2, -13], align: "right", verticalAlign: "middle" } }, left];
       };
       const found = own.flatMap((q) => ways(...(px(q) as [number, number])).map((way) => ({ q, way }))).find(({ way }) => clear(way.box));
-      if (found) { taken.push(found.way.box); spots.set(found.q.key, found.way.label); }
+      if (found) { taken.push(found.way.box); spots.set(found.q.key, found.way.label); continue; }
+      // No model on the best line goes without its name: with no room beside it, the name stands off, with a line to its point.
+      if (r.best) for (const far of [34, 54, 78, 104]) {
+        const q = own.flatMap((one) => { const [x, y] = px(one); return [[x + far * 0.5, y + far], [x - far * 0.5, y - far], [x + far, y + far * 0.4], [x - far, y - far * 0.4]].map(([cx, cy]) => ({ one, x, y, cx, cy })); })
+          .map((at) => ({ ...at, box: at.cx > at.x ? [at.cx, at.cy - 9, at.cx + w, at.cy + 9] : [at.cx - w, at.cy - 9, at.cx, at.cy + 9] })).find(({ box }) => clear(box));
+        if (!q) continue;
+        taken.push(q.box);
+        leads.push({ from: [q.x, q.y], to: [q.cx, q.cy], text, colour: labelColour(r) });
+        break;
+      }
     }
   }
   const labelKeys = new Set(o.step ? [...spots.keys()] : namedRows.map((r: Row) => r.key));
@@ -106,7 +117,8 @@ export function option2d(o: {
       itemStyle: {
         color: r.colour,
         opacity: r.dim ? 0.12 : lead || named || !o.step ? 1 : 0.9,
-        borderColor: p.card, borderWidth: lead ? 2 : 1,
+        // A light edge calls out what is on the best line, whatever its shade.
+        borderColor: lead && o.step ? p.ink : p.card, borderWidth: lead ? 1.6 : 1,
       },
       // One name per model; the hover card names every effort level.
       label: { show: named, formatter: text, ...labelStyle(labelColour(r)), ...(o.step ? spots.get(r.key) : labelPlace(text, at, plotWidth, 6)) },
@@ -123,14 +135,17 @@ export function option2d(o: {
       data: g.sort((a, b) => a.v[0] - b.v[0]).map(point),
       lineStyle: { color: colour, width: 1.5, opacity: o.tiers ? 0.3 : 0 },
       emphasis: { focus: "series", scale: 1.4, lineStyle: { color: colour, width: 2, opacity: 0.9 }, itemStyle: { opacity: 1 } },
-      blur: { lineStyle: { opacity: 0 }, itemStyle: { opacity: 0.15 }, label: { opacity: 0.2 } }, ...labelled });
+      blur: { lineStyle: { opacity: o.tiers ? 0.12 : 0 }, itemStyle: { opacity: 0.35 }, label: { opacity: 0.45 } }, ...labelled });
   }
   const dimmed = o.rows.filter((r) => r.dim);
   if (dimmed.length) series.push({ type: "scatter", z: 1, data: dimmed.map(point) });
   // The best line joins the models that nothing beats on both measures.
   const best = o.rows.filter((r) => r.best && !r.dim).sort((a, b) => a.v[0] - b.v[0]);
   if (o.step && best.length > 1) series.push({ type: "line", silent: true, symbol: "none", z: 2, animation: false,
-    data: best.map((r) => [r.v[0], r.v[1]]), lineStyle: { color: alpha(p.ink, 0.7), width: 2.5, cap: "round", join: "round" }, blur: { lineStyle: { opacity: 0.25 } } });
+    data: best.map((r) => [r.v[0], r.v[1]]), lineStyle: { color: alpha(p.ink, 0.7), width: 2.5, cap: "round", join: "round" }, blur: { lineStyle: { opacity: 0.45 } } });
+  const toValue = ([x, y]: number[]) => { const [vx, vy] = [x0 + x / plotWidth * (x1 - x0), y0 + (1 - y / plotHeight) * (y1 - y0)]; return [ax.log ? 10 ** vx : vx, ay.log ? 10 ** vy : vy]; };
+  for (const l of leads) series.push({ type: "line", silent: true, symbol: "none", z: 5, animation: false, clip: false, lineStyle: { color: l.colour, width: 1, opacity: 0.7 }, blur: { lineStyle: { opacity: 0.3 } },
+    data: [toValue(l.from), { value: toValue(l.to), symbol: "circle", symbolSize: 1, label: { show: true, position: l.to[0] > l.from[0] ? "right" : "left", formatter: l.text, ...labelStyle(l.colour, { distance: 2 }) } }] });
   // A ring marks a model that the reader pinned.
   const ringed = o.rows.filter((r) => r.pinned && !r.dim && !r.fit);
   if (ringed.length) series.push({ type: "scatter", z: 5, silent: true, symbol: "circle", symbolSize: 20,
@@ -157,8 +172,6 @@ export function option2d(o: {
     xAxis: { ...xAxis, splitLine: { show: false } }, yAxis, tooltip: tooltip(p), series,
     // Changing a measure redraws at once: points sliding from one meaning to another would suggest a link there is not.
     animationDurationUpdate: 0,
-    // Scroll to zoom, drag to pan; double-click resets.
-    dataZoom: [{ type: "inside", xAxisIndex: 0, filterMode: "none" }, { type: "inside", yAxisIndex: 0, filterMode: "none" }],
   };
 }
 
@@ -283,10 +296,10 @@ export function option3d(o: {
       boxWidth: BOX.side, boxDepth: BOX.side, boxHeight: BOX.height, top: 0, environment: "none", axisPointer: { show: false },
       // The light comes from one side of the corner, so the tops, the left faces and the right faces are three tones.
       light: { main: { intensity: 0.75, alpha: 55, beta: corner + 30 }, ambient: { intensity: 0.5 } },
-      viewControl: { projection: "orthographic", orthographicSize: size, minOrthographicSize: 70, maxOrthographicSize: size, ...views.angle, center: [0, -8, 0],
+      viewControl: { projection: "orthographic", orthographicSize: size, minOrthographicSize: 30, maxOrthographicSize: size, ...views.angle, center: [0, -8, 0],
         minAlpha: 0, maxAlpha: 90, minBeta: corner - 45, maxBeta: corner + 45,
-        // No inertia: the box turns exactly as far as the pointer moves and stops when it stops.
-        damping: 0, rotateSensitivity: 1, zoomSensitivity: 1, panSensitivity: 0, animation: true, animationDurationUpdate: 500 },
+        // gestures.ts turns the box.
+        damping: 0, rotateSensitivity: 0, zoomSensitivity: 0, panSensitivity: 0, animation: false },
     },
     series,
   };
@@ -299,7 +312,7 @@ export function option3d(o: {
    A plan only covers its provider's models, so each curve holds only those. */
 export type PlanSeries = { name: string; colour: string; dash: boolean; points: Array<{ key: string; label: string; short: string; group: string; family: string; shape: string; tasks: number; score: number; hover: string; best: boolean }> };
 
-export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boolean; size: Size; basis?: "week" | "dollar" | "cost"; labelPlan?: string | null; zoom?: boolean }) {
+export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boolean; size: Size; basis?: "week" | "dollar" | "cost"; labelPlan?: string | null; view?: View }) {
   const p = palette();
   const series: any[] = [];
   const taskTicks = (value: number) => {
@@ -313,7 +326,9 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
   const plotWidth = o.size.width - GRID.left - GRID.right;
   const cost = o.basis === "cost";
   const xAxis = fittedAxis({ side: "x", name: cost ? "Cost per task" : o.basis === "dollar" ? "Tasks per dollar" : "Tasks per week", values: allPoints.map((q) => Number(q.tasks)),
-      log: true, length: plotWidth, higherBetter: !cost, format: cost ? fmtFor({ title: "", log: true, unit: "currency", higherBetter: false }) : taskTicks });
+      log: true, length: plotWidth, higherBetter: !cost, format: cost ? fmtFor({ title: "", log: true, unit: "currency", higherBetter: false }) : taskTicks, view: o.view?.x });
+  const yAxis = fittedAxis({ side: "y", name: o.score.title, values: allPoints.map((q) => q.score), log: false,
+      length: o.size.height - GRID.top - GRID.bottom, higherBetter: o.score.higherBetter, format: fmtFor(o.score), view: o.view?.y });
   const along = (v: number) => Math.log(v / (xAxis.min ?? 1)) / Math.log((xAxis.max ?? 10) / (xAxis.min ?? 1));
   // One annotation per model: on the focused plan when it covers the model, otherwise on the curve
   // reaching furthest right, and once per contiguous effort range on that curve.
@@ -321,7 +336,17 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     name: plan.name,
     points: plan.points.filter((q) => q.best).sort((a, b) => a.tasks - b.tasks),
   }));
+  // Plans' names stand over their first points. Where two would touch, the one further right goes a line higher.
+  const nameLift = new Map<string, number>();
+  const nameAt = (points: any[]) => cost ? points[points.length - 1] : points[0]; // the highest score of the curve
+  const starts = curves.filter((c) => c.points.length).map((c) => ({ name: c.name, x: along(nameAt(c.points).tasks) * plotWidth, half: c.name.length * 4.7 + 6, score: nameAt(c.points).score })).sort((a, b) => a.x - b.x);
+  starts.forEach((start, i) => {
+    const before = starts[i - 1];
+    nameLift.set(start.name, before && start.x - start.half < before.x + before.half ? nameLift.get(before.name)! + 1 : 0);
+  });
   const labelsByPlan = new Map<number, Set<string>>();
+  const high = (score: number) => (1 - (score - (yAxis.min ?? 0)) / ((yAxis.max ?? 1) - (yAxis.min ?? 0))) * (o.size.height - GRID.top - GRID.bottom);
+  const taken: number[][] = starts.map((s) => { const y = high(s.score) - 20 * (nameLift.get(s.name) ?? 0); return [s.x - s.half, y - 32, s.x + s.half, y - 10]; });
   if (o.labels) {
     const chosen = curveLabels(curves, {
       groupOf: (q: any) => q.group,
@@ -330,17 +355,17 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     });
     for (const { curveIndex, point } of chosen.values()) {
       if (!labelsByPlan.has(curveIndex)) labelsByPlan.set(curveIndex, new Set());
-      labelsByPlan.get(curveIndex)!.add(point.key);
+      // The chosen point first, then the model's others on the curve, until its name covers no other.
+      const own = [point, ...curves[curveIndex].points.filter((q: any) => q.group === point.group && q !== point).sort((a: any, b: any) => (b.tasks - a.tasks) * (cost ? -1 : 1))];
+      const box = (q: any) => {
+        const x = along(q.tasks) * plotWidth, y = high(q.score), w = modelLabel(q.short || q.label).length * 7.8;
+        return !cost && x + 12 + w < plotWidth + GRID.right ? [x + 12, y - 25, x + 12 + w, y - 7] : [x - w, y - 27, x, y - 9];
+      };
+      const free = own.find((q: any) => { const [l, t, r, b] = box(q); return q.tasks >= (xAxis.min ?? 0) && !taken.some((n) => l < n[2] + 4 && r > n[0] - 4 && t < n[3] && b > n[1]); }) ?? point;
+      taken.push(box(free));
+      labelsByPlan.get(curveIndex)!.add(free.key);
     }
   }
-  // Plans' names stand over their first points. Where two would touch, the one further right goes a line higher.
-  const nameLift = new Map<string, number>();
-  const nameAt = (points: any[]) => cost ? points[points.length - 1] : points[0]; // the highest score of the curve
-  const starts = curves.filter((c) => c.points.length).map((c) => ({ name: c.name, x: along(nameAt(c.points).tasks) * plotWidth, half: c.name.length * 4.7 + 6 })).sort((a, b) => a.x - b.x);
-  starts.forEach((start, i) => {
-    const before = starts[i - 1];
-    nameLift.set(start.name, before && start.x - start.half < before.x + before.half ? nameLift.get(before.name)! + 1 : 0);
-  });
   o.plans.forEach((plan, planIndex) => {
     const colour = token(plan.colour);
     const best = plan.points.filter((q) => q.best).sort((a, b) => a.tasks - b.tasks);
@@ -367,7 +392,7 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
       itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
       labelLayout: { hideOverlap: true },
       emphasis: { focus: "series", lineStyle: { width: 4 } },
-      blur: { lineStyle: { opacity: 0.18 }, itemStyle: { opacity: 0.2 }, label: { opacity: 0.22 } },
+      blur: { lineStyle: { opacity: 0.25 }, itemStyle: { opacity: 0.3 }, label: { opacity: 0.35 } },
     });
     // The curve falls to the right of its first point, so the space above that point is free for the plan's name.
     // A narrow chart has no room for it: the legend below names the plans there.
@@ -380,9 +405,7 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
   return {
     backgroundColor: "transparent", textStyle: { fontFamily: p.sans }, animationDuration: 250, grid: GRID, tooltip: tooltip(p),
     xAxis,
-    yAxis: fittedAxis({ side: "y", name: o.score.title, values: allPoints.map((q) => q.score), log: false,
-      length: o.size.height - GRID.top - GRID.bottom, higherBetter: o.score.higherBetter, format: fmtFor(o.score) }),
-    ...(o.zoom ? { dataZoom: [{ type: "inside", xAxisIndex: 0, filterMode: "none" }, { type: "inside", yAxisIndex: 0, filterMode: "none" }] } : {}),
+    yAxis,
     series,
   };
 }

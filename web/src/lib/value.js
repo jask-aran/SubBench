@@ -98,6 +98,33 @@ export function trendPoints(series) {
     .sort((a, b) => a.completed_ms - b.completed_ms);
 }
 
+// Value over time for one limit, a line for each plan. A weekly window is a point of its own, at the moment it ended; the
+// 5-hour windows are pooled by day. After its last confirmed week a plan also has what is known since: a finished week that
+// is not confirmed, and the week that still runs, as `open` points. `gap` is the longest time between two points of one
+// line: a plan that was not measured for longer was most likely not in use, and a line across that time would invent a value.
+const DAY = 86400000;
+export function valueLines(history, window, now = Date.now()) {
+  const weekly = window === "weekly";
+  const rows = (weekly ? visibleEstimates(history?.windows, now) : trendPoints(history?.product_series))
+    .filter((row) => row.window === window).map((row) => ({ name: row.product, provider: row.provider, at: row.completed_ms, row, open: false }));
+  const lines = new Map();
+  const add = (point) => (lines.get(point.name) ?? lines.set(point.name, { name: point.name, provider: point.provider, points: [] }).get(point.name)).points.push(point);
+  rows.forEach(add);
+  if (weekly) {
+    const since = (history?.windows || []).filter((row) => row.window === window && row.tier !== "confirmed" && Number(row.estimate_usd) > 0
+      && !String(row.reset_key).includes("~via~") && Number.isFinite(Date.parse(row.reset_key)))
+      .map((row) => ({ name: product(row), provider: row.provider, at: Date.parse(row.reset_key), row, open: true }))
+      .filter((point) => point.at > Math.max(...rows.filter((row) => row.name === point.name).map((row) => row.at))
+        && Number(point.row.coverage_percent) >= (point.at > now ? 25 : 50)).sort((a, b) => a.at - b.at);
+    const running = new Set();
+    for (const point of since) {
+      if (point.at <= now) add(point);
+      else if (!running.has(point.name)) { running.add(point.name); add({ ...point, at: now, running: true }); }
+    }
+  }
+  return { gap: (weekly ? 15 : 8) * DAY, lines: [...lines.values()].sort((a, b) => a.name.localeCompare(b.name)) };
+}
+
 export function productNames(rows) {
   return [...new Set(rows.map((row) => row.product))].sort();
 }
