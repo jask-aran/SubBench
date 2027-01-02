@@ -8,7 +8,7 @@ import { modelKeys, optionPlans } from "../app/modelchart";
 import { Picker, type PickGroup } from "../app/picker";
 import { axisLook, fittedAxis, hoverHTML, optionValue, palette, tooltip, GRID, type ValueLine } from "../app/charts";
 import { loadFrontier, loadReports, personal, productColors, poll, PROVIDER_NAME, type Reports } from "../app/data";
-import { measuredPlans, planSeries } from "../app/plans";
+import { measuredPlans, planSeries, weekPrice } from "../app/plans";
 import { Segmented, Swatch } from "../conduit/ui/controls";
 import { SquareCheckIcon, SquareIcon } from "lucide-solid";
 import { token } from "../app/tokens";
@@ -266,7 +266,7 @@ function Subscriptions() {
               <For each={planSummaries()}>{(item) =>
                 <article class="sb-inset sb-plan" data-focus={focus() === item.plan.name ? "" : undefined} tabindex="0" {...point(item.plan.name)}>
                   <header><h2><Swatch colour={item.plan.colour} />{item.plan.name}</h2>
-                    <span>{item.plan.monthly ? `$${item.plan.monthly}/mo` : "Scoped limit"}</span></header>
+                    <span>{item.plan.monthly ? `${money(weekPrice(item.plan)!)}/wk · $${item.plan.monthly}/mo` : "Scoped limit"}</span></header>
                   <p class="sb-plan-value">{money(item.plan.value)}<Show when={item.plan.multiple}><span class="sb-badge">{times(item.plan.multiple!)}</span></Show></p>
                   <p title={item.plan.adjusted ? "Measured during a promotion and divided by its factor" : "The median of recent weeks, without weeks in a promotion"}>API equivalent value per week<Show when={item.plan.machines}>{(n) => <> · {plural(n(), "account")}</>}</Show></p>
                   <dl>
