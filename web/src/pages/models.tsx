@@ -1,13 +1,13 @@
 import { createEffect, createMemo, createResource, createSignal, For, Show, type JSX } from "solid-js";
 import { Site, mount } from "../app/shell";
-import { Legend, Skeleton } from "../app/bits";
+import { LegendKey, Skeleton, type LegendItem } from "../app/bits";
 import { Picker, ToggleMenu, type PickGroup } from "../app/picker";
 import { XIcon, GripVerticalIcon, RotateCcwIcon, SquareCheckIcon, SquareIcon } from "lucide-solid";
 import { Figure, ShareMenu, Tools, type Shared } from "../app/figure";
 import { hoverHTML, RESOURCE_FORMAT } from "../app/charts";
 import { EChart, type ChartApi } from "../app/echart";
 import type { View } from "../app/gestures";
-import { option2d, option3d, camera3d, type Row } from "../app/modelchart";
+import { option2d, option3d, camera3d, modelKeys, type Row } from "../app/modelchart";
 import { loadFrontier, loadReports, personal } from "../app/data";
 import { measuredPlans, covers as coversPlan, pointKey, pointLabel, type Plan } from "../app/plans";
 import { Segmented, Input, Swatch } from "../conduit/ui/controls";
@@ -443,8 +443,10 @@ function Models() {
     const count = new Map<string, number>();
     for (const row of items()) { if (is3d() && surface() && !best().has(key(row.p))) continue; const lab = hasColour(labOf(row.p.entity)) ? labOf(row.p.entity) : "Other"; count.set(lab, (count.get(lab) ?? 0) + 1); }
     const via = (lab: string) => [...new Set(items().filter((row: any) => labOf(row.p.entity) === lab).map((row: any) => planOf(row.p.entity)?.name))].join(", ");
-    return [...count].sort((a, b) => Number(a[0] === "Other") - Number(b[0] === "Other") || b[1] - a[1])
-      .map(([lab]) => ({ label: viaPlans() ? `${lab} via ${via(lab)}` : lab, colour: labColour(lab) as string }));
+    const keys: LegendItem[] = [...count].sort((a, b) => Number(a[0] === "Other") - Number(b[0] === "Other") || b[1] - a[1])
+      .map(([lab]) => ({ label: viaPlans() ? `${lab} via ${via(lab)}` : lab, colour: labColour(lab) as string, kind: count.size > 2 ? "dot" : "line" }));
+    // With few labs there is room to say what each mark is. With more, the names on the chart do.
+    return count.size > 2 || mode() === "agent" ? keys : [...keys, ...modelKeys(rows().filter((r) => r.best && !r.dim).map((r) => ({ ...r, score: r.v[scoreK()] })))];
   });
   const figureSource = () => `Scores and costs: ${sourceOf(meta())}${sourceDate(meta(), index()?.bundle?.sources) ? `, ${shortDate(sourceDate(meta(), index()!.bundle.sources))}` : ""}`;
   // A 3D chart is taken from the page, at the angle the reader turned it to.
@@ -513,7 +515,7 @@ function Models() {
 
       <section class="sb-workbench-main" aria-label="Chart">
         <Figure title={figureTitle()} source={figureSource()} legend={<div class="sb-legend">
-          <For each={labs()}>{(lab) => <span><i data-dot="" style={{ background: lab.colour }} />{lab.label}</span>}</For>
+          <For each={labs()}>{(item) => <LegendKey item={item} />}</For>
           <Show when={!is3d()} fallback={<Show when={!surface()}>
             <span><i data-best="" />Best trade-off</span><Show when={me()?.mine.size}><span><i data-ring="" />In measured usage</span></Show></Show>}>
             <Show when={higherIsBetter(xAxis())} fallback={<span><i data-line="" />Best trade-offs</span>}>

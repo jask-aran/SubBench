@@ -36,21 +36,24 @@ export function groupAnnotations(items, groupOf, prefer = () => 0) {
   return [...chosen.values()];
 }
 
-// One label per model across several ordered curves. A model is labelled on the named
-// focus curve when that curve holds it, otherwise on the curve reaching furthest right;
-// within that curve one point represents its contiguous run. Returns group -> { curveIndex, point }.
-export function curveLabels(curves, { groupOf, xOf, preferCurve = null }) {
-  const chosen = new Map();
-  curves.forEach((curve, curveIndex) => {
-    for (const note of curveAnnotations(curve.points, groupOf)) {
-      const previous = chosen.get(note.group);
-      const score = xOf(note.point);
-      const focused = preferCurve !== null && curve.name === preferCurve;
-      const wasFocused = previous && preferCurve !== null && curves[previous.curveIndex]?.name === preferCurve;
-      if (!previous || (focused && !wasFocused) || (!wasFocused && score > previous.score)) {
-        chosen.set(note.group, { curveIndex, point: note.point, score });
-      }
+// The name of a stretch of one model. A model that holds more than one stretch has its effort levels in each name, so the
+// stretches can be told apart: { name: "GPT-6.2 Sol", effort: "medium–max" }. `labels` go from the lowest score up.
+export function stretchName(labels, repeated) {
+  const levels = [...new Set(labels.map((text) => /\(([^)]*)\)\s*$/.exec(text)?.[1]).filter(Boolean))];
+  return { name: modelLabel(labels[0]), effort: !repeated || !levels.length ? "" : levels.length === 1 ? levels[0] : `${levels[0]}–${levels.at(-1)}` };
+}
+
+// The names of several ordered curves. A model is named on one curve: the focused one when it holds the model, otherwise the
+// one that reaches furthest. There it is named again each time the curve comes back to it from another model.
+export function curveStretches(curves, { groupOf, xOf, preferCurve = null }) {
+  const runs = curves.map((curve) => contiguousRuns(curve.points, groupOf));
+  const home = new Map();
+  runs.forEach((list, curveIndex) => {
+    for (const { group, items } of list) {
+      const reach = curves[curveIndex].name === preferCurve ? Infinity : Math.max(...items.map(xOf));
+      if (!home.has(group) || reach > home.get(group).reach) home.set(group, { curveIndex, reach });
     }
   });
-  return chosen;
+  return runs.flatMap((list, curveIndex) => list.filter((run) => home.get(run.group).curveIndex === curveIndex)
+    .map((run) => ({ curveIndex, ...run, repeated: list.filter((other) => other.group === run.group).length > 1 })));
 }

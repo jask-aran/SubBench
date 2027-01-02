@@ -76,7 +76,7 @@ export function planSeries(plans: Plan[], points: any[], o: { basis: "week" | "d
         const week = plan.value / p.observation.resources.cost;
         const wp = weekPrice(plan);
         const dollar = wp ? week / wp : null;
-        return { key: pointKey(p), label: pointLabel(p), short: p.entity.label, group: baseKey(p.entity, p.observation), family: p.entity.family ?? "", shape: lookOf(p.entity).shape, tasks: cost ? (dollar ? 1 / dollar : p.observation.resources.cost) : o.basis === "dollar" ? dollar ?? 0 : week, score: p.observation.score,
+        return { key: pointKey(p), label: pointLabel(p), short: p.entity.label, group: baseKey(p.entity, p.observation), family: p.entity.family ?? "", ...lookOf(p.entity), tasks: cost ? (dollar ? 1 / dollar : p.observation.resources.cost) : o.basis === "dollar" ? dollar ?? 0 : week, score: p.observation.score,
           hover: hoverHTML(pointLabel(p), [["Plan", plan.name + (plan.monthly ? ` · $${plan.monthly}/mo` : "")], ...(api.includes(plan) ? [] : [["Tasks / week", integer(week)] as [string, string]]),
             ...(dollar ? [["Tasks / week / $", dollar < 10 ? dollar.toFixed(1) : integer(dollar)] as [string, string]] : []),
             [o.metric?.label ?? "Score", fmtScore(p.observation.score, o.metric?.format)], ["API cost / task", price(p.observation.resources.cost)], ...(cost && dollar ? [["Your cost / task", price(1 / dollar)] as [string, string]] : [])]), best: false };

@@ -92,7 +92,7 @@ test("the shipped bundle loads, and its headline lenses can be charted", () => {
   }
 });
 
-import { paretoN, axisValue, higherIsBetter, axisIsLog, terraces, rankCorrelation, scoreLookup } from "../web/src/lib/frontier.js";
+import { paretoN, axisValue, higherIsBetter, axisIsLog, terraces, regions, rankCorrelation, scoreLookup } from "../web/src/lib/frontier.js";
 
 test("the best trade-offs follow each axis's direction, in any number of axes", () => {
   const list = [pt("a", 10, 1, 9), pt("b", 30, 2, 1), pt("c", 20, 3, 5), pt("d", 40, 4, 8)];
@@ -224,4 +224,9 @@ test("a benchmark is dated by its publisher", () => {
   assert.equal(sourceDate({ group: "AA indexes" }, sources), "2027-01-02");
   assert.equal(sourceDate({ group: "Benchmarks", entity_type: "agent" }, sources), "2027-01-02");
   assert.equal(sourceDate({ group: "CodeBench" }, sources), null);
+});
+
+test("an area of the terraces ends where another model comes between", () => {
+  const cells = [[0, 1, 2], [0, 3, 2], [-1, 3, 4]], model = ["sol", "astra", "sol", "astra", "sol"];
+  assert.deepEqual(regions(cells, (n) => model[n]).map((a) => [a.group, [...a.rows].sort(), a.size]).sort((a, b) => b[2] - a[2] || b[0].localeCompare(a[0])), [["sol", [2, 4], 3], ["astra", [1, 3], 3], ["sol", [0], 2]]);
 });

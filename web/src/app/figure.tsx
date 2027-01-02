@@ -4,6 +4,7 @@ import { Popover, PopoverTrigger, PopoverContent } from "../conduit/menus";
 import { Section, Item } from "../conduit/ui/popover";
 import { renderChart, type Size } from "./echart";
 import { fontOf, token } from "./tokens";
+import { MARKS, type LegendItem } from "./bits";
 import { healthState } from "./data";
 
 /*
@@ -35,7 +36,7 @@ export type Shared = {
   option?: (size: Size) => any;
   /** Used in place of the option, for a chart that must be taken from the page. */
   picture?: (size: Size, scale: number) => Promise<HTMLCanvasElement>;
-  legend?: Array<{ label: string; colour: string }>;
+  legend?: LegendItem[];
 };
 
 const WIDTH = 1000, HEIGHT = 640, SCALE = 2.4, PAD = 32;
@@ -76,9 +77,20 @@ async function picture(shared: Shared): Promise<Blob> {
       pen.font = small;
       const width = 16 + pen.measureText(item.label).width;
       if (x > PAD && x + width > WIDTH - PAD) { x = PAD; y += 22; }
-      pen.fillStyle = token(item.colour); pen.beginPath(); pen.arc(x + 5, y - 5, 5, 0, 7); pen.fill();
-      write(item.label, x + 16, y, small, "--chart-text");
-      x += width + 20;
+      const colour = token(item.colour ?? "--chart-text");
+      pen.save();
+      pen.translate(x, y - 11);
+      if (item.kind === "dotted" || item.kind === "line") {
+        pen.strokeStyle = colour; pen.lineWidth = item.kind === "line" ? 3 : 2; pen.setLineDash(item.kind === "line" ? [] : [2, 3]);
+        pen.beginPath(); pen.moveTo(0, 6); pen.lineTo(12, 6); pen.stroke();
+      } else {
+        const mark = new Path2D(MARKS[item.shape ?? "circle"]);
+        pen.fillStyle = colour; pen.fill(mark);
+        if (item.shape) { pen.strokeStyle = token("--foreground"); pen.lineWidth = 1.3; pen.stroke(mark); }
+      }
+      pen.restore();
+      write(item.label, x + 18, y, small, "--chart-text");
+      x += width + 22;
     }
     y += 12;
   }

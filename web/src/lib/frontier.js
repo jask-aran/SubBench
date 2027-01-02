@@ -330,6 +330,25 @@ export function terraces(points, { steps = 48, a: [a0, a1], b: [b0, b1], up = [f
   return cells;
 }
 
+// The areas of a terrace map that one group holds without a break, the largest first: { group, rows, size }.
+export function regions(cells, groupOf) {
+  const seen = cells.map((column) => column.map((n) => n < 0)), out = [];
+  for (let i = 0; i < cells.length; i++) for (let j = 0; j < cells[i].length; j++) {
+    if (seen[i][j]) continue;
+    const group = groupOf(cells[i][j]), rows = new Set(), todo = [[i, j]];
+    let size = 0;
+    seen[i][j] = true;
+    while (todo.length) {
+      const [x, y] = todo.pop();
+      rows.add(cells[x][y]); size++;
+      for (const [u, v] of [[x + 1, y], [x - 1, y], [x, y + 1], [x, y - 1]])
+        if (seen[u]?.[v] === false && groupOf(cells[u][v]) === group) { seen[u][v] = true; todo.push([u, v]); }
+    }
+    out.push({ group, rows: [...rows], size });
+  }
+  return out.sort((a, b) => b.size - a.size);
+}
+
 // Spearman's rank correlation: 1 or -1 when one measure puts the models in the same order as the other, or its reverse.
 export function rankCorrelation(pairs) {
   const ranks = (k) => {

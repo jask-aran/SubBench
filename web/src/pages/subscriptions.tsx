@@ -4,7 +4,7 @@ import { Section, Inset, Legend, Skeleton } from "../app/bits";
 import { Figure, ShareMenu, Tools, type Shared } from "../app/figure";
 import { EChart, type ChartApi, type Size } from "../app/echart";
 import type { View as ChartView } from "../app/gestures";
-import { optionPlans } from "../app/modelchart";
+import { modelKeys, optionPlans } from "../app/modelchart";
 import { Picker, type PickGroup } from "../app/picker";
 import { axisLook, fittedAxis, hoverHTML, optionValue, palette, tooltip, GRID, type ValueLine } from "../app/charts";
 import { loadFrontier, loadReports, personal, productColors, poll, PROVIDER_NAME, type Reports } from "../app/data";
@@ -137,6 +137,8 @@ function Subscriptions() {
   // The dotted lines: what a plan gets while its provider's promotion runs.
   const promotions = () => [...new Set(plans().map((plan) => activePromotion(plan.provider)))].filter(Boolean)
     .map((promotion: any) => ({ label: `Holiday ${promotion.factor}×, to ${dayMonth(promotion.to)}`, provider: promotion.provider }));
+  const planLegend = () => [...modelKeys(series().flatMap((line) => line.points.filter((q) => q.best))),
+    ...promotions().map(({ label }) => ({ label, colour: "var(--chart-text)", kind: "dotted" as const }))];
   const planOption = (size: Size, view?: ChartView) => optionPlans({
     view, plans: series(), size, labels: names() && size.width > 640, basis: basis(),
     labelPlan: focus(),
@@ -178,7 +180,7 @@ function Subscriptions() {
     : `${metric()?.label ?? "Score"} vs ${MEASURES.find((m) => m.value === measure())!.label.toLowerCase()}`;
   const source = () => view() === "value" ? "Measured by SubBench" : `Scores and costs: ${sourceOf(metric())}${sourceDate(metric(), index()?.bundle?.sources) ? `, ${shortDate(sourceDate(metric(), index()!.bundle.sources))}` : ""}`;
   // What a picture of the chart holds: every plan at its full colour, whichever one the pointer is on.
-  const shared = (): Shared => overTime() && shares() ? { title: title(), source: source(), legend: mix.legend(), option: mix.option } : ({ title: title(), source: source(), legend: overTime() ? undefined : promotions().map(({ label }) => ({ label: `Dotted: ${label}`, colour: "--chart-text" })), option: overTime() ? (size) => valueOption(size)
+  const shared = (): Shared => overTime() && shares() ? { title: title(), source: source(), legend: mix.legend(), option: mix.option } : ({ title: title(), source: source(), legend: overTime() ? undefined : planLegend(), option: overTime() ? (size) => valueOption(size)
     : (size) => optionPlans({ plans: series(), size, labels: names(), basis: basis(), score: scoreAxis() }) });
   const modelsHref = () => `/models/?price=plan&lens=${encodeURIComponent(lens())}`;
 
@@ -284,7 +286,7 @@ function Subscriptions() {
     </div>
     <Figure ref={figure} title={title()} source={source()}
       legend={overTime() && shares() ? <Legend items={mix.legend().map((item) => ({ ...item, kind: "dot" as const }))} /> : <><div class="sb-narrow"><Legend items={(overTime() ? trend().lines : series()).map((line) => ({ label: line.name, colour: line.colour, kind: "dot" as const }))} /></div>
-        <Show when={!overTime() && promotions().length}><Legend items={promotions().map(({ label }) => ({ label, colour: "var(--chart-text)", kind: "dotted" as const }))} /></Show>
+        <Show when={!overTime()}><Legend items={planLegend()} /></Show>
         <Show when={overTime() && trend().lines.some((line) => line.points.some((q) => q.open))}><div class="sb-legend"><span><i data-ring="" />Not confirmed</span></div></Show></>}>
       <div class="sb-figure-chart" ref={chartHost} style={chartHeight() ? { height: `${chartHeight()}px` } : undefined}>
         <Show when={!reports.loading && index()} fallback={<Skeleton />}>

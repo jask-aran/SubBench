@@ -31,11 +31,12 @@ function Invite() {
   };
   return <section class="sb-invite" aria-label="Add your plan">
     <h2>Add your plan</h2>
-    <p>Measure your Claude or ChatGPT plan. Shares weekly totals, never prompts or code.</p>
+    <p>Measure your Claude or ChatGPT plan on Linux, macOS or WSL. Shares weekly totals, never prompts or code.</p>
     <Button size="sm" variant="secondary" title={INSTALL} onClick={copy}>
       {state() === "copied" ? <CheckIcon /> : <CopyIcon />}<span role="status">{state() === "copied" ? "Paste in a terminal" : state() === "failed" ? "Could not copy" : "Copy install command"}</span>
     </Button>
-    <a href={`${REPO}#add-yours`}>Linux, macOS or WSL</a>
+    <p>Or show your agent this repo and ask it to help you set it up:</p>
+    <a href={REPO}><GitHubIcon />jask-aran/SubBench</a>
   </section>;
 }
 

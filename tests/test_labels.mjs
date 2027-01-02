@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { modelLabel, contiguousRuns, curveAnnotations, groupAnnotations, curveLabels }
+import { modelLabel, contiguousRuns, curveAnnotations, groupAnnotations, curveStretches, stretchName }
   from "../web/src/lib/labels.js";
 import { logTicks } from "../web/src/lib/format.js";
 import { sourceOf } from "../web/src/lib/frontier.js";
@@ -36,18 +36,25 @@ test("an unordered group keeps its preferred point once", () => {
   assert.deepEqual(chosen.map((r) => r.key).sort(), ["a-mine", "b"]);
 });
 
-test("one label per model across plan curves follows the focused curve or the rightmost one", () => {
+test("a model is named on one curve, and again each time that curve comes back to it", () => {
+  const point = (group, x) => ({ key: `${group}${x}`, group, x });
   const curves = [
-    { name: "Pro", points: [{ key: "pro-opus", group: "opus", x: 100 }, { key: "pro-sonnet", group: "sonnet", x: 80 }] },
-    { name: "Max", points: [{ key: "max-opus", group: "opus", x: 500 }, { key: "max-sonnet", group: "sonnet", x: 300 }] },
+    { name: "Pro", points: [point("opus", 80), point("opus", 100), point("sonnet", 120)] },
+    { name: "Max", points: [point("opus", 400), point("opus", 500), point("sonnet", 600)] },
+    { name: "Plus", points: [point("sol", 5), point("astra", 6), point("sol", 7), point("sol", 8)] },
   ];
-  let picked = curveLabels(curves, { groupOf: (p) => p.group, xOf: (p) => p.x });
-  assert.equal(picked.get("opus").curveIndex, 1);
-  assert.equal(picked.get("opus").point.key, "max-opus");
-  assert.equal(picked.get("sonnet").point.key, "max-sonnet");
-  picked = curveLabels(curves, { groupOf: (p) => p.group, xOf: (p) => p.x, preferCurve: "Pro" });
-  assert.equal(picked.get("opus").curveIndex, 0);
-  assert.equal(picked.get("opus").point.key, "pro-opus");
+  const pick = (preferCurve) => curveStretches(curves, { groupOf: (p) => p.group, xOf: (p) => p.x, preferCurve }).map((run) => [curves[run.curveIndex].name, run.group, run.items.length, run.repeated]);
+  const plus = [["Plus", "sol", 1, true], ["Plus", "astra", 1, false], ["Plus", "sol", 2, true]];
+  assert.deepEqual(pick(null), [["Max", "opus", 2, false], ["Max", "sonnet", 1, false], ...plus]);
+  assert.deepEqual(pick("Pro"), [["Pro", "opus", 2, false], ["Pro", "sonnet", 1, false], ...plus]);
+});
+
+test("a stretch says its effort levels only when its model has another stretch", () => {
+  const labels = ["GPT-6.2 Sol (medium)", "GPT-6.2 Sol (high)", "GPT-6.2 Sol (max)"];
+  assert.deepEqual(stretchName(labels, true), { name: "GPT-6.2 Sol", effort: "medium–max" });
+  assert.deepEqual(stretchName(labels.slice(0, 1), true), { name: "GPT-6.2 Sol", effort: "medium" });
+  assert.deepEqual(stretchName(labels, false), { name: "GPT-6.2 Sol", effort: "" });
+  assert.deepEqual(stretchName(["Qwen4 Max"], true), { name: "Qwen4 Max", effort: "" });
 });
 
 test("log ticks are 1-2-5 when there is room, and whole decades when there is not", () => {
