@@ -98,33 +98,45 @@ export function fittedAxis(o: { side: "x" | "y"; name: string; values: number[];
 export type ValueLine = { name: string; colour: string; provider?: string; points: Array<{ x: number; y: number; hover: string; open?: boolean }> };
 
 /** Value over time: one line per plan, named at its end. A line stops where a plan was not measured for longer than `gap`. */
-export function optionValue(o: { lines: ValueLine[]; gap: number; size: { width: number; height: number }; view?: [number, number] }) {
+export function optionValue(o: { lines: ValueLine[]; gap: number; size: { width: number; height: number }; view?: [number, number]; format: (v: number) => string }) {
   const p = palette();
   const all = o.lines.flatMap((line) => line.points);
-  const left = 64, right = o.size.width > 560 ? 132 : GRID.right;
+  const left = 64, right = o.size.width > 560 ? 168 : GRID.right, top = 30;
   const start = Math.min(...all.map((q) => q.x)), end = Math.max(...all.map((q) => q.x));
   const pad = (end - start) * 0.015 || 86400000, [from, to] = [start - pad, end + pad];
   const [x0, x1] = (o.view ?? [0, 1]).map((share) => from + (to - from) * share);
   const bands = PROMOTIONS.filter((b: any) => o.lines.some((line) => line.provider === b.provider) && Date.parse(b.to) > x0 && Date.parse(b.from) < x1)
     .map((b: any) => ({ b, from: Math.max(x0, Date.parse(b.from)), to: Math.min(Date.parse(b.to), x1) }));
+  // A name stands over its point, or starts at the axis where it would cover that.
+  const over = (q: { x: number }, text: string) => {
+    const room = (q.x - x0) / (x1 - x0) * (o.size.width - left - right);
+    return room > text.length * 3.9 ? { position: "top" } : { position: [10 - room, -16], align: "left", verticalAlign: "middle" };
+  };
   return {
     backgroundColor: "transparent", animationDuration: 250, textStyle: { fontFamily: p.sans },
-    grid: { ...GRID, left, right, bottom: 36 }, tooltip: tooltip(p),
+    grid: { ...GRID, left, right, top, bottom: 36 }, tooltip: tooltip(p),
     xAxis: { ...axisLook("x", p), type: "time", min: x0, max: x1, splitLine: { show: false }, axisLabel: { ...axisLook("x", p).axisLabel, formatter: (v: number) => dayMonth(v) } },
-    yAxis: fittedAxis({ side: "y", name: "API value of one full limit", values: [0, ...all.map((q) => q.y)], log: false,
-      length: o.size.height - GRID.top - 36, left, format: (v) => `$${integer(v)}` }),
+    yAxis: fittedAxis({ side: "y", name: "", values: [0, ...all.map((q) => q.y)], log: false,
+      length: o.size.height - top - 36, left, format: o.format }),
     series: o.lines.map((line, index) => {
-      const colour = token(line.colour), last = line.points.at(-1);
+      const colour = token(line.colour), last = line.points.at(-1), beside = right > GRID.right;
+      // Each measured stretch has the plan's name and a value: the newest beside its last point, the others over their
+      // highest, where their own line cannot cross it. A narrow chart has no room for them, and its legend has the names.
+      const stretches: ValueLine["points"][] = [];
+      line.points.forEach((q, i) => { if (i && q.x - line.points[i - 1].x <= o.gap) stretches.at(-1)!.push(q); else stretches.push([q]); });
+      const named = new Set(stretches.slice(0, beside ? -1 : 0).map((part) => part.reduce((top, q) => q.y > top.y ? q : top)));
       return { ...(index || !bands.length ? {} : { markArea: { silent: true, itemStyle: { color: alpha(p.ink, 0.07) },
-        label: { color: p.text, fontFamily: p.sans, fontSize: TEXT.tick, position: "insideTopRight", align: "right" },
+        label: { color: p.text, fontFamily: p.sans, fontSize: TEXT.tick, position: "insideTopRight", align: "right", offset: [0, -24] },
         data: bands.map(({ b, from, to }: any) => [{ xAxis: from, name: `${b.provider === "claude" ? "Claude" : "ChatGPT"} ${b.name.toLowerCase()}, ${b.factor}×` }, { xAxis: to }]) } }), type: "line", name: line.name, symbol: "circle", symbolSize: 9,
         data: line.points.flatMap((q, i) => [
           ...(i && q.x - line.points[i - 1].x > o.gap ? [{ value: [(q.x + line.points[i - 1].x) / 2, null] }] : []),
           { value: [q.x, q.y], hover: q.hover, itemStyle: q.open ? { color: p.card, borderColor: colour, borderWidth: 2 } : undefined,
-            label: q === last ? { show: right > GRID.right, position: "right", formatter: line.name, ...labelStyle(colour, { fontSize: TEXT.label, distance: 10 }) } : undefined },
+            label: (q === last && beside) || named.has(q) ? { show: true, formatter: `${line.name} {v|${o.format(q.y)}}`, ...labelStyle(colour, { fontSize: TEXT.label, distance: 10 }),
+              rich: { v: { color: p.ink, fontFamily: p.sans, fontSize: TEXT.label, fontWeight: 600, textBorderColor: p.card, textBorderWidth: 4 } },
+              ...(q === last && beside ? { position: "right" } : over(q, `${line.name} ${o.format(q.y)}`)) } : undefined },
         ]),
         lineStyle: { color: colour, width: 3 }, itemStyle: { color: colour, borderColor: p.card, borderWidth: 1.6 },
-        labelLayout: { moveOverlap: "shiftY" },
+        labelLayout: { hideOverlap: true },
         emphasis: { focus: "series", lineStyle: { width: 4 } },
         blur: { lineStyle: { opacity: 0.25 }, itemStyle: { opacity: 0.3 }, label: { opacity: 0.35 } } };
     }),

@@ -106,7 +106,9 @@ svg.lucide { stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
 .sb-plan dl > div { display: flex; flex-direction: column-reverse; }
 .sb-plan dt { display: inline-flex; align-items: center; gap: var(--space-sm); color: var(--muted-foreground); }
 .sb-plan dd { margin: 0; font: var(--weight-strong) var(--text-body)/var(--leading-row) var(--font-sans); }
-.sb-plan-promotion dd, .sb-plan-promotion a { color: var(--warn); }
+.sb-plan-promotion dd, .sb-plan-promotion a, .sb-plan-promotion .sb-badge { color: var(--warn); }
+.sb-plan-promotion dd { display: flex; align-items: center; gap: var(--space-md); }
+.sb-plan-promotion .sb-badge { margin-block: calc(-1 * var(--space-xs)); }
 .sb-plan-promotion a { text-decoration: underline; text-underline-offset: .2em; }
 
 /* ---------------------------------------------------------------- figures: a toolbar on the ground, then the card */

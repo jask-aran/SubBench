@@ -32,7 +32,8 @@ export function Picker(props: {
       <ChevronDownIcon />
     </PopoverTrigger>
     <PopoverContent aria-label={props.title ?? props.label ?? "Choose"} width={props.width ?? "lg"}>
-      <SearchSection placeholder={props.placeholder ?? "Find"} value={query()} onInput={setQuery} field={{ autofocus: true }} />
+      <Show when={props.groups.reduce((sum, group) => sum + group.items.length, 0) > 8}>
+        <SearchSection placeholder={props.placeholder ?? "Find"} value={query()} onInput={setQuery} field={{ autofocus: true }} /></Show>
       <div class="sb-pick-list">
         <For each={groups()} fallback={<Section><Item disabled>No matches</Item></Section>}>{(group) =>
           <Section title={group.title}>
