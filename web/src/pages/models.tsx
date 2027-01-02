@@ -6,10 +6,12 @@ import { ArrowLeftRightIcon, XIcon, GripVerticalIcon, SquareCheckIcon, SquareIco
 import { Figure, ShareMenu, Tools, type Shared } from "../app/figure";
 import { hoverHTML, RESOURCE_FORMAT } from "../app/charts";
 import { EChart, type ChartApi } from "../app/echart";
-import { option2d, option3d, optionPlans, VIEWS3D, type Row, type PlanSeries } from "../app/modelchart";
+import { option2d, option3d, VIEWS3D, type Row } from "../app/modelchart";
 import { loadFrontier, loadReports, personal } from "../app/data";
-import { measuredPlans, covers as coversPlan, planSeries as planSeriesOf, pointKey, pointLabel, weekPrice, type Plan } from "../app/plans";
+import { measuredPlans, covers as coversPlan, pointKey, pointLabel, type Plan } from "../app/plans";
 import { Segmented, Input, Swatch } from "../conduit/ui/controls";
+// @ts-ignore
+import { modelLabel } from "../lib/labels.js";
 // @ts-ignore
 import { price, duration, integer, score as fmtScore, shortDate } from "../lib/format.js";
 // @ts-ignore
@@ -20,7 +22,7 @@ const FEW = 5;
 
 /*
  * Models: every public benchmark in one chart. A reader starts from a question, or composes a chart by dragging
- * measures from the Measures pane onto Up, Across and a third place (colour or depth). Each measure says how many
+ * measures from the Measures pane onto Up, Across and Z (colour or depth). Each measure says how many
  * models it shares with what is already plotted. The best trade-offs are the models nothing beats on every chosen
  * measure at once. Your limits (cost, time, score) fade what is out of reach and ring the best model inside them;
  * in 3D with cost and time on the floor, the same limits draw the budget box under the best-within-budget surface.
@@ -28,6 +30,9 @@ const FEW = 5;
 
 type Mode = "model" | "agent";
 const params = new URLSearchParams(location.search);
+// The plans are compared on the Subscriptions page. An old link to their view here goes there.
+const moved = params.get("view") === "plans";
+if (moved) location.replace(`/?view=${params.get("basis") === "dollar" ? "dollar" : "week"}${params.get("lens") ? `&lens=${encodeURIComponent(params.get("lens")!)}` : ""}`);
 const toLog = (pos: number, [lo, hi]: [number, number]) => 10 ** (Math.log10(lo) + (Math.log10(hi) - Math.log10(lo)) * pos / 1000);
 const NONE = "";
 
@@ -41,13 +46,9 @@ function Models() {
   const plansFor = (entity: any) => plans().filter((plan) => covers(plan, entity));
   const planNamed = (axis: string) => plans().find((plan) => `sub:${plan.name}` === axis) ?? null;
   const [onPlans, setOnPlans] = createSignal(false);
-  // Chart: any axes. Plans: how much of the chosen benchmark's work each measured plan gets done per week.
-  const [view, setView] = createSignal<"chart" | "plans">(params.get("view") === "plans" ? "plans" : "chart");
-  // Plans per week (what a limit gets done) or per dollar (what the money gets done, comparable across plan sizes).
-  const [basis, setBasis] = createSignal<"week" | "dollar" | "price">(params.get("basis") === "dollar" ? "dollar" : params.get("basis") === "price" ? "price" : "week");
-  const perDollar = () => basis() === "dollar";
-  // Models can be priced at public API cost or at the effective cost of the best covering plan.
+  // A task costs its public API price, or what it costs via the cheapest measured plan that covers the model.
   const [priceBasis, setPriceBasis] = createSignal<"api" | "plan">(params.get("price") === "plan" ? "plan" : "api");
+  const viaPlans = () => priceBasis() === "plan" && axes().includes("res:cost");
 
   const [mode, setMode] = createSignal<Mode>(params.get("mode") === "agent" ? "agent" : "model");
   const [lens, setLens] = createSignal(params.get("lens") || "aa-intelligence");
@@ -88,7 +89,7 @@ function Models() {
         { value: "score", label: "Score" },
         ...AXIS_RESOURCES.filter((k: string) => own().includes(k)).map((k: string) => ({ value: `res:${k}`, label: RESOURCES[k].label })),
       ] },
-      ...(plans().length && own().includes("cost") ? [{ title: "Your plans · tasks a week", items: plans().map((plan) => ({
+      ...(plans().length && own().includes("cost") ? [{ title: "Plans · tasks a week", items: plans().map((plan) => ({
         value: `sub:${plan.name}`, label: `Tasks / week · ${plan.name}`, short: plan.name,
         detail: `${plan.provider === "claude" ? "Anthropic" : plan.provider === "codex" ? "OpenAI" : plan.provider} models · $${Math.round(plan.value).toLocaleString()} per week`,
       })) }] : []),
@@ -113,7 +114,7 @@ function Models() {
     if (zAxis() && !valid.has(zAxis())) setZ(NONE);
   });
   createEffect(() => {
-    const q = new URLSearchParams({ ...(mode() === "agent" ? { mode: "agent" } : {}), ...(view() === "plans" ? { view: "plans", ...(basis() !== "week" ? { basis: basis() } : {}) } : {}), ...(priceBasis() === "plan" ? { price: "plan" } : {}), lens: lens(), x: xAxis(), y: yAxis(), ...(zAxis() ? { z: zAxis() } : {}), ...(zAxis() && !orbit() ? { orbit: "0" } : {}), ...(zAxis() && orbit() && surface() ? { surface: "1" } : {}) });
+    const q = new URLSearchParams({ ...(mode() === "agent" ? { mode: "agent" } : {}), ...(viaPlans() ? { price: "plan" } : {}), lens: lens(), x: xAxis(), y: yAxis(), ...(zAxis() ? { z: zAxis() } : {}), ...(zAxis() && !orbit() ? { orbit: "0" } : {}), ...(zAxis() && orbit() && surface() ? { surface: "1" } : {}) });
     history.replaceState(null, "", `${location.pathname}?${q}`);
   });
 
@@ -127,24 +128,20 @@ function Models() {
   });
   const isPlanAxis = (a: string) => a.startsWith("sub:");
   const title = (a: string) => isPlanAxis(a) ? `Tasks / week · ${a.slice(4)}` : a === "score" ? meta()?.label ?? "Score"
-    : axisKind(a) === "resource" ? `${RESOURCES[a.slice(4)]?.label ?? a}${a === "res:cost" && priceBasis() === "plan" ? " · your plans" : ""}`
+    : axisKind(a) === "resource" ? `${RESOURCES[a.slice(4)]?.label ?? a}${a === "res:cost" && viaPlans() ? " via plans" : ""}`
     : meta(a.slice(5))?.label ?? a;
   const unit = (a: string) => isPlanAxis(a) ? "integer" : axisKind(a) === "resource" ? RESOURCES[a.slice(4)]?.unit : undefined;
   const isPercent = (a: string) => (a === "score" ? meta() : axisKind(a) === "lens" ? meta(a.slice(5)) : null)?.format === "percent";
   const fmtAxis = (a: string, v: number) => isPlanAxis(a) ? integer(v) : axisKind(a) === "resource" ? (RESOURCE_FORMAT[unit(a)] ?? String)(v)
     : fmtScore(v, (a === "score" ? meta() : meta(a.slice(5)))?.format);
   const logAxis = (a: string) => log() && (axisIsLog(a) || isPlanAxis(a));
-  // The best measured value-per-price multiple among the plans covering a model.
-  const planMultiple = (entity: any) => {
-    let best = 0;
-    for (const plan of plans()) if (plan.multiple && plan.multiple > best && covers(plan, entity)) best = plan.multiple;
-    return best || null;
-  };
+  // The plan that gives a model for the least money: the one with the most API value for each dollar of its price.
+  const planOf = (entity: any) => plansFor(entity).filter((plan) => plan.multiple).sort((a, b) => b.multiple! - a.multiple!)[0] ?? null;
   const adjustedCost = (p: any) => {
     const cost = p.observation.resources?.cost;
     if (!(Number.isFinite(cost) && cost > 0)) return null;
-    if (priceBasis() !== "plan") return cost;
-    const multiple = planMultiple(p.entity);
+    if (!viaPlans()) return cost;
+    const multiple = planOf(p.entity)?.multiple;
     return multiple ? cost / multiple : null;
   };
   // A plan axis: the weekly value of the plan covering the model's provider, over the benchmark's cost per task.
@@ -172,8 +169,10 @@ function Models() {
     const o = row.p.observation;
     const rows: Array<[string, string]> = axes().map((a, k) => [title(a), fmtAxis(a, row.v[k])]);
     if (!axes().includes("res:cost") && Number.isFinite(o.resources?.cost)) rows.push(["Cost / task", price(o.resources.cost)]);
-    const multiple = planMultiple(row.p.entity);
-    if (priceBasis() === "plan" && multiple && !axes().includes("res:cost")) rows.push(["Your plan cost / task", price(o.resources.cost / multiple)]);
+    if (viaPlans()) {
+      rows.push(["Cheapest via", planOf(row.p.entity)!.name], ["API price / task", price(o.resources.cost)]);
+      for (const plan of plansFor(row.p.entity)) if (plan.multiple && plan !== planOf(row.p.entity)) rows.push([`Via ${plan.name}`, price(o.resources.cost / plan.multiple)]);
+    }
     for (const plan of plansFor(row.p.entity)) {
       const per = tasksPerEntitlement(plan.value, o.resources?.cost);
       if (per && !axes().includes(`sub:${plan.name}`)) rows.push([`Tasks / week · ${plan.name}`, integer(per)]);
@@ -226,9 +225,10 @@ function Models() {
     const sk = scoreK();
     const named = new Set([...items()].filter((r: any) => best().has(key(r.p))).sort((a: any, b: any) => b.v[sk] - a.v[sk]).slice(0, zAxis() ? 14 : 24).map((r: any) => key(r.p)));
     return items().map((row: any) => ({
-      key: key(row.p), label: label(row.p), short: row.p.entity.label, colour: familyColor(row.p.entity.family),
+      key: key(row.p), label: label(row.p), short: row.p.entity.label, colour: viaPlans() ? planOf(row.p.entity)!.colour : familyColor(row.p.entity.family),
       family: row.p.entity.family ?? "", score: Number(row.p.observation.score),
-      group: baseKey(row.p.entity, row.p.observation), hover: hover(row), v: row.v, best: best().has(key(row.p)),
+      // An agent's tiers are one tool with one model, whose name without the tier is its label.
+      group: row.p.entity.agent ? modelLabel(row.p.entity.label) : baseKey(row.p.entity, row.p.observation), hover: hover(row), v: row.v, best: best().has(key(row.p)),
       mine: !!me()?.mine.has(row.p.entity.id), pinned: pinned().has(row.p.entity.id),
       dim: (bestOnly() && !best().has(key(row.p))) || (limited() && !within(row.p)),
       named: named.has(key(row.p)) || !!me()?.mine.has(row.p.entity.id), fit: fit() !== null && key(fit().p) === key(row.p),
@@ -252,50 +252,7 @@ function Models() {
   });
   const agreeWords = (r: number) => Math.abs(r) >= 0.85 ? "agree closely" : Math.abs(r) >= 0.6 ? "mostly agree" : Math.abs(r) >= 0.3 ? "agree loosely" : "barely agree";
 
-  // Plans: every measured plan's tasks per week on the chosen benchmark, with each plan's best trade-offs as its curve.
-  const planSeries = createMemo<PlanSeries[]>(() => planSeriesOf(plans(), base(), { basis: perDollar() ? "dollar" : "week", metric: meta(),
-    keep: (p: any) => !hidden().has(familyGroup(p.entity.family)) && (!needle() || `${p.entity.label} ${p.entity.id}`.toLowerCase().includes(needle())) }));
-  // Plans in 3D: tasks per week, the plan's weekly price, the score. Each plan's curve sits at its price, and the
-  // surface is the best score reachable at a given workload for at most a given weekly spend.
-  const plans3d = () => {
-    const priced = planSeries().map((s, i) => ({ s, plan: plans().find((p) => p.name === s.name)! })).filter((x) => x.plan && weekPrice(x.plan));
-    if (!priced.length) return null;
-    const rows: Row[] = [];
-    const rowsScore = new Map<string, number>();
-    const lines: Array<{ colour: string; dash: boolean; points: number[][] }> = [];
-    // One name per price level (the top score there): plans at the same price would otherwise stack their labels.
-    const topAt = new Map<number, string>();
-    for (const { s, plan } of priced) for (const q of s.points) {
-      const w = weekPrice(plan)!, cur = topAt.get(w);
-      const curScore = cur ? rowsScore.get(cur) ?? -Infinity : -Infinity;
-      if (q.best && q.score > curScore) { topAt.set(w, `${q.key}|${plan.name}`); rowsScore.set(`${q.key}|${plan.name}`, q.score); }
-    }
-    const named = new Set(topAt.values());
-    for (const { s, plan } of priced) {
-      const w = weekPrice(plan)!;
-      const best = s.points.filter((q) => q.best).sort((a, b) => a.tasks - b.tasks);
-      for (const q of s.points) rows.push({ key: `${q.key}|${plan.name}`, label: q.label, short: q.short, colour: s.colour, group: plan.name,
-        hover: q.hover, v: [q.tasks, w, q.score], best: q.best, mine: false, pinned: false, dim: false, named: named.has(`${q.key}|${plan.name}`) });
-      if (best.length > 1) lines.push({ colour: s.colour, dash: s.dash, points: best.map((q) => [q.tasks, w, q.score]) });
-    }
-    const tasks = rows.map((r) => r.v[0]);
-    const lo = Math.log10(Math.min(...tasks)), hi = Math.log10(Math.max(...tasks));
-    const a = Array.from({ length: 36 }, (_, i) => 10 ** (lo + (hi - lo) * i / 35));
-    const b = [...new Set(rows.map((r) => r.v[1]))].sort((x, y) => x - y);
-    const z = b.map((price) => a.map((t) => {
-      let m: number | null = null;
-      for (const r of rows) if (r.v[1] <= price && r.v[0] >= t && (m === null || r.v[2] > m)) m = r.v[2];
-      return m;
-    }));
-    return { rows, lines, surface: b.length > 1 ? { a, b, z } : null };
-  };
   const chartOption = (size: { width: number; height: number }) => {
-    if (view() === "plans" && basis() === "price") {
-      const d = plans3d();
-      if (d) return option3d({ size, rows: d.rows, lines: d.lines, surface: d.surface, labels: labels(), selected: selected(), view: "iso",
-        axes: [{ title: "Tasks / week", log: true, unit: "integer", higherBetter: true }, { title: "Plan price / week", log: false, unit: "currency", higherBetter: false }, axisMeta("score")] });
-    }
-    if (view() === "plans") return optionPlans({ plans: planSeries(), score: axisMeta("score"), labels: labels() && size.width > 640, size, basis: perDollar() ? "dollar" : "week", zoom: true });
     const r = rows();
     if (flat()) {
       const [x, y, z] = axes();
@@ -324,8 +281,8 @@ function Models() {
   };
 
   // ---- questions: named views, so a reader starts from a question rather than from empty axes
-  type Question = { id: string; title: string; read: string; view?: "chart" | "plans"; basis?: "week" | "dollar" | "price";
-    x?: string; y?: string; z?: string; orbit?: boolean; surface?: boolean; needs?: string[]; plans?: boolean };
+  type Question = { id: string; title: string; read: string;
+    x?: string; y?: string; z?: string; orbit?: boolean; surface?: boolean; needs?: string[] };
   // The benchmark from another source that scores the most of this one's models. One from the same source (the parts
   // of an index) agrees with it by construction.
   const otherLens = createMemo(() => {
@@ -349,33 +306,25 @@ function Models() {
   const questions = createMemo<Question[]>(() => ([
     { id: "money", title: "Cost", read: "Up is a better score, left is cheaper per task. The line joins the models nothing beats on both.",
       x: "res:cost", y: "score", needs: ["cost"] },
-    { id: "plans", title: "Tasks per week", read: "Tasks one weekly limit pays for, at public API prices. Each line is a plan's best trade-offs.",
-      view: "plans", basis: "week", plans: true, needs: ["cost"] },
-    { id: "dollar", title: "Tasks per dollar", read: "Typical (median) tasks per week for each dollar of the plan's price over recent completed weeks, so a temporary promotion does not skew the comparison.",
-      view: "plans", basis: "dollar", plans: true, needs: ["cost"] },
     { id: "fast", title: "Time", read: "Up is a better score, left is quicker per task.", x: "res:time", y: "score", needs: ["time"] },
     ...(tokens() ? [{ id: "tokens", title: tokens() === "res:steps" ? "Steps" : "Tokens",
       read: "Up is a better score, left uses fewer tokens per task.", x: tokens()!, y: "score" }] : []),
+    { id: "surface", title: "Cost and time", read: "The surface is the best score you can get within a cost and a time budget. Drag to turn it.",
+      x: "res:cost", y: "score", z: "res:time", orbit: true, surface: true, needs: ["cost", "time"] },
     ...(otherLens() ? [{ id: "agree", title: "Benchmarks",
       read: `Each point is a model on both. Points off the diagonal trend do better on one benchmark than the other.`, x: `lens:${otherLens()}`, y: "score" }] : []),
-    { id: "surface", title: "3D", read: "The surface is the best score you can get within a cost and a time budget. Drag to turn it.",
-      x: "res:cost", y: "score", z: "res:time", orbit: true, surface: true, needs: ["cost", "time"] },
-  ] as Question[]).filter((q) => (!q.needs || q.needs.every((r) => own().includes(r))) && (!q.plans || plans().length > 0)));
-  const asked = createMemo(() => questions().find((q) => (q.view ?? "chart") === view() && (q.view === "plans"
-    ? q.basis === (basis() === "price" ? "week" : basis())
-    : q.x === xAxis() && q.y === yAxis() && (q.z ?? NONE) === zAxis() && (!q.z || orbit() === !!q.orbit))) ?? null);
+  ] as Question[]).filter((q) => (!q.needs || q.needs.every((r) => own().includes(r)))));
+  const asked = createMemo(() => questions().find((q) => q.x === xAxis() && q.y === yAxis() && (q.z ?? NONE) === zAxis() && (!q.z || orbit() === !!q.orbit)) ?? null);
   const ask = (q: Question) => {
-    setView(q.view ?? "chart");
-    if (q.basis) setBasis(q.basis);
     if (q.x) setX(q.x);
     if (q.y) setY(q.y);
-    if (!q.view || q.view === "chart") setZ(q.z ?? NONE);
+    setZ(q.z ?? NONE);
     if (q.z) { setOrbit(!!q.orbit); setSurface(!!q.surface); }
     setSelected(null);
   };
   // ---- your limits: what you will pay, wait and accept, on any chart
   const LIMITS = createMemo(() => [
-    ...(own().includes("cost") ? [{ key: "res:cost", label: priceBasis() === "plan" ? "Max cost on your plan" : "Max cost per task", floor: false }] : []),
+    ...(own().includes("cost") ? [{ key: "res:cost", label: viaPlans() ? "Max cost via plans" : "Max cost per task", floor: false }] : []),
     ...(own().includes("time") ? [{ key: "res:time", label: "Max time per task", floor: false }] : []),
     { key: "score", label: `Min ${meta()?.short_label || meta()?.label || "score"}`, floor: true },
   ]);
@@ -413,7 +362,7 @@ function Models() {
   const fmtLimit = (key: string, v: number) => key === "score" ? fmtScore(v, meta()?.format) : (RESOURCE_FORMAT[RESOURCES[key.slice(4)]?.unit] ?? String)(v);
 
   // ---- the measures: every one a reader can place, and how many models it shares with what is plotted
-  const placedAs = (a: string) => view() === "plans" ? (a === "score" ? "Y" : isPlanAxis(a) ? "X" : null) : a === yAxis() ? "Y" : a === xAxis() ? "X" : a && a === zAxis() ? "Z" : null;
+  const placedAs = (a: string) => a === yAxis() ? "Y" : a === xAxis() ? "X" : a && a === zAxis() ? "Z" : null;
   const shared = (a: string) => {
     const others = [xAxis(), yAxis()].filter((o) => o !== a);
     let n = 0;
@@ -425,7 +374,6 @@ function Models() {
     return n;
   };
   const place = (slot: "x" | "y" | "z", a: string) => {
-    setView("chart");
     // Dropping a measure where it already sits elsewhere moves it, and the measure it displaces takes its old place.
     const from = placedAs(a);
     const current = slot === "x" ? xAxis() : slot === "y" ? yAxis() : zAxis();
@@ -499,21 +447,20 @@ function Models() {
 
   // The axes, and nothing else: it follows what the reader plots. A benchmark keeps its capitals; a measure does not.
   const inline = (a: string) => axisKind(a) === "resource" || isPlanAxis(a) ? title(a).replace(/^./, (c: string) => c.toLowerCase()) : title(a);
-  const figureTitle = () => view() === "plans" ? `${meta()?.label ?? "Score"} vs tasks per ${perDollar() ? "dollar" : basis() === "price" ? "week and plan price" : "week"}`
-    : `${title(yAxis())} vs ${inline(xAxis())}${is3d() ? ` and ${inline(zAxis())}` : ""}`;
-  const figureNote = () => view() === "chart" && agreement() ? `They ${agreeWords(agreement()!.r)}: r = ${agreement()!.r.toFixed(2)} over ${agreement()!.n} models.` : undefined;
+  const figureTitle = () => `${title(yAxis())} vs ${inline(xAxis())}${is3d() ? ` and ${inline(zAxis())}` : ""}`;
+  const figureNote = () => agreement() ? `They ${agreeWords(agreement()!.r)}: r = ${agreement()!.r.toFixed(2)} over ${agreement()!.n} models.` : undefined;
   const figureSource = () => `Scores and costs: ${sourceOf(meta())}${index()?.bundle?.generated_at ? `, ${shortDate(index()!.bundle.generated_at)}` : ""}`;
   // A 3D chart is taken from the page, at the angle the reader turned it to.
-  const turned = () => (view() === "plans" ? basis() === "price" : !flat());
+  const turned = () => !flat();
   const shareable = (): Shared => ({ title: figureTitle(), note: figureNote(), source: figureSource(), option: chartOption,
     ...(turned() ? { picture: (size, scale) => chartApi()!.picture(size, scale) } : {}) });
 
   return <Site page="models" fill>
     <Tools label="View" end={<>
       <div class="sb-find"><Input size="sm" type="search" placeholder="Find a model" aria-label="Find a model" value={search()} onInput={(e) => setSearch(e.currentTarget.value)} /></div>
-      <ToggleMenu label="Filter" count={hidden().size || onPlans() ? `${hidden().size ? `${families().length - hidden().size}/${families().length}` : "all"}${onPlans() ? " · my plans" : ""}` : undefined}
+      <ToggleMenu label="Filter" count={hidden().size || onPlans() ? `${hidden().size ? `${families().length - hidden().size}/${families().length}` : "all"}${onPlans() ? " · on a plan" : ""}` : undefined}
         rows={[
-          ...(plans().length && view() === "chart" ? [{ label: "Only models on my plans", on: onPlans(), toggle: () => setOnPlans(!onPlans()) }] : []),
+          ...(plans().length ? [{ label: "Only models on a plan", on: onPlans(), toggle: () => setOnPlans(!onPlans()) }] : []),
           ...families().map((f) => ({ label: f.name, on: !hidden().has(f.name), toggle: () => toggle(f.name), meta: String(f.count), swatch: f.colour })),
         ]}
         actions={<div class="sb-chips">
@@ -532,12 +479,10 @@ function Models() {
       <div class="sb-tabs"><Segmented label="View" size="sm" value={asked()?.id ?? ""} onChange={(id) => { const q = questions().find((x) => x.id === id); if (q) ask(q); }}
         options={questions().map((q) => ({ value: q.id, label: q.title }))} /></div>
     </Tools>
-    <Tools label="Axes" end={<Segmented label="Entities" size="sm" value={mode()} onChange={(v) => { setMode(v); setHidden(new Set<string>()); setPinned(new Set<string>()); }}
-      options={[{ value: "model", label: "Models" }, { value: "agent", label: "Agents" }]} />}>
+    <Tools label="Axes">
+      <Segmented label="Entities" size="sm" value={mode()} onChange={(v) => { setMode(v); setHidden(new Set<string>()); setPinned(new Set<string>()); }}
+      options={[{ value: "model", label: "Models" }, { value: "agent", label: "Agents" }]} />
       <span class="sb-shelf"><b>Benchmark</b><Picker value={lens()} groups={lensGroups()} onChoose={choose(setLens)} placeholder="Find a benchmark" title="Benchmark" width="xl" /></span>
-      <Show when={view() === "chart"} fallback={<Show when={basis() !== "dollar"}>
-        <button type="button" class="sb-chip" aria-pressed={basis() === "price"} onClick={() => setBasis(basis() === "price" ? "week" : "price")}>
-          <Show when={basis() === "price"} fallback={<SquareIcon />}><SquareCheckIcon /></Show>Plan price, 3D</button></Show>}>
         {slot({ name: "Y", slot: "y", children:
           <Picker value={yAxis()} groups={pickGroups()} onChoose={(v) => place("y", v)} placeholder="Find a measure" title="Y axis" /> })}
         <button type="button" class="sb-icon-button" aria-label="Swap Y and X" title="Swap Y and X" onClick={swap}><ArrowLeftRightIcon /></button>
@@ -545,7 +490,7 @@ function Models() {
           <Picker value={xAxis()} groups={pickGroups()} onChoose={(v) => place("x", v)} placeholder="Find a measure" title="X axis" /> })}
         <Show when={axes().includes("res:cost") && plans().length}>
           <Segmented label="Cost basis" size="sm" value={priceBasis()} onChange={(v) => { setPriceBasis(v); setLimitAt({}); }}
-            options={[{ value: "api", label: "API price" }, { value: "plan", label: "On your plan" }]} />
+            options={[{ value: "api", label: "API price" }, { value: "plan", label: "Via plans" }]} />
         </Show>
         {slot({ name: "Z", slot: "z", children: <>
           <Picker value={zAxis()} groups={pickGroups()} onChoose={(v) => place("z", v)} placeholder="Find a measure" empty="None" title="Z axis" />
@@ -554,7 +499,6 @@ function Models() {
               options={[{ value: "flat", label: "Colour" }, { value: "orbit", label: "3D" }]} />
             <button type="button" class="sb-icon-button" aria-label="Remove Z" title="Remove Z" onClick={() => setZ(NONE)}><XIcon /></button>
           </Show></> })}
-      </Show>
     </Tools>
 
     <div class="sb-workbench" data-pane={pane() ? "" : undefined}>
@@ -569,17 +513,19 @@ function Models() {
       </Show>
 
       <section class="sb-workbench-main" aria-label="Chart">
-        <Figure title={figureTitle()} note={figureNote()} source={figureSource()} legend={<Show when={view() === "chart"} fallback={<div class="sb-narrow"><Legend items={planSeries().map((s) => ({ label: s.name, colour: s.colour, kind: "dot" as const }))} /></div>}><div class="sb-legend">
+        <Figure title={figureTitle()} note={figureNote()} source={figureSource()} legend={<div class="sb-legend">
+          <Show when={viaPlans()}><For each={plans().filter((plan) => items().some((row: any) => planOf(row.p.entity) === plan))}>{(plan) =>
+            <span><i data-dot="" style={{ background: plan.colour }} />{plan.name}</span>}</For></Show>
           <Show when={flat() && !zAxis() && !higherIsBetter(xAxis()) && higherIsBetter(yAxis())} fallback={<span><i data-best="" />Best trade-off</span>}><span><i data-line="" />Best trade-offs</span></Show>
-          <Show when={!flat() && me()?.mine.size}><span><i data-ring="" />In your usage</span></Show></div></Show>}>
+          <Show when={!flat() && me()?.mine.size}><span><i data-ring="" />In your usage</span></Show></div>}>
         <div class="sb-figure-chart fill">
           <Show when={index()} fallback={<Skeleton />}>
-            <Show when={view() === "plans" ? planSeries().length > 0 : items().length >= 2} fallback={<div class="sb-chart-empty">
-              {view() === "plans" ? "No plan covers a model on this benchmark" : "Fewer than two models have all of these measures. Pick a measure with a higher count."}</div>}>
+            <Show when={items().length >= 2} fallback={<div class="sb-chart-empty">
+              Fewer than two models have all of these measures. Pick a measure with a higher count.</div>}>
               <EChart option={chartOption} onClick={onClick} label="Models chart" api={setChartApi} />
             </Show>
           </Show>
-          <Show when={(is3d() && orbit() && view() === "chart") || (view() === "plans" && basis() === "price")}>
+          <Show when={is3d() && orbit()}>
             <div class="sb-camera" role="group" aria-label="Turn the chart">
               <For each={[["iso", "Angle"], ["front", "Front"], ["side", "Side"], ["top", "Top"]] as const}>{([v, name]) =>
                 <button type="button" onClick={() => chartApi()?.snap({ ...VIEWS3D[v], distance: 230 })}>{name}</button>}</For>
@@ -595,36 +541,34 @@ function Models() {
         </div>
         </Figure>
 
-        <Show when={view() === "chart"}>
-          <div class="sb-your-limits" aria-label="Limits">
-            <For each={LIMITS()}>{(l) => {
-              const value = () => limitValue(l.key);
-              const pos = () => limitAt()[l.key] ?? (l.floor ? 0 : 1000);
-              return <label class="sb-your-limit" data-set={value() !== null ? "" : undefined}>
-                <span>{l.label}<b>{value() === null ? "Any" : fmtLimit(l.key, value()!)}</b></span>
-                <input type="range" min="0" max="1000" value={pos()} style={{ "--at": `${pos() / 10}%` }} aria-label={l.label}
-                  onInput={(e) => setLimitAt({ ...limitAt(), [l.key]: Number(e.currentTarget.value) })} />
-              </label>;
-            }}</For>
-            <div class="sb-fit">
-              <Show when={limited()}>
-                <Show when={fit()} fallback={<span>Nothing fits these limits.</span>}>{(row) =>
-                  <span>Best fit <b>{label(row().p)}</b> <span class="muted">
-                    {[own().includes("cost") && Number.isFinite(row().p.observation.resources?.cost) ? price(row().p.observation.resources.cost) : null,
-                      own().includes("time") && Number.isFinite(row().p.observation.resources?.time) ? duration(row().p.observation.resources.time) : null,
-                      fmtScore(row().p.observation.score, meta()?.format)].filter(Boolean).join(" · ")}</span></span>}</Show>
-                <button type="button" class="sb-chip" onClick={() => setLimitAt({})}>Clear</button>
-              </Show>
-              <Show when={compare().length}>
-                <span class="sb-pinned"><For each={compare()}>{(row: any) =>
-                  <button type="button" class="sb-chip" title="Unpin" onClick={() => pin(row.p.entity.id)}><Swatch colour={familyColor(row.p.entity.family)} />{label(row.p)} · {fmtList(row)}</button>}</For></span>
-              </Show>
-            </div>
+        <div class="sb-your-limits" aria-label="Limits">
+          <For each={LIMITS()}>{(l) => {
+            const value = () => limitValue(l.key);
+            const pos = () => limitAt()[l.key] ?? (l.floor ? 0 : 1000);
+            return <label class="sb-your-limit" data-set={value() !== null ? "" : undefined}>
+              <span>{l.label}<b>{value() === null ? "Any" : fmtLimit(l.key, value()!)}</b></span>
+              <input type="range" min="0" max="1000" value={pos()} style={{ "--at": `${pos() / 10}%` }} aria-label={l.label}
+                onInput={(e) => setLimitAt({ ...limitAt(), [l.key]: Number(e.currentTarget.value) })} />
+            </label>;
+          }}</For>
+          <div class="sb-fit">
+            <Show when={limited()}>
+              <Show when={fit()} fallback={<span>Nothing fits these limits.</span>}>{(row) =>
+                <span>Best fit <b>{label(row().p)}</b> <span class="muted">
+                  {[own().includes("cost") && Number.isFinite(row().p.observation.resources?.cost) ? price(row().p.observation.resources.cost) : null,
+                    own().includes("time") && Number.isFinite(row().p.observation.resources?.time) ? duration(row().p.observation.resources.time) : null,
+                    fmtScore(row().p.observation.score, meta()?.format)].filter(Boolean).join(" · ")}</span></span>}</Show>
+              <button type="button" class="sb-chip" onClick={() => setLimitAt({})}>Clear</button>
+            </Show>
+            <Show when={compare().length}>
+              <span class="sb-pinned"><For each={compare()}>{(row: any) =>
+                <button type="button" class="sb-chip" title="Unpin" onClick={() => pin(row.p.entity.id)}><Swatch colour={familyColor(row.p.entity.family)} />{label(row.p)} · {fmtList(row)}</button>}</For></span>
+            </Show>
           </div>
-        </Show>
+        </div>
       </section>
     </div>
   </Site>;
 }
 
-mount(() => <Models />);
+if (!moved) mount(() => <Models />);

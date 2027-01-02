@@ -60,9 +60,9 @@ export function option2d(o: {
     // The best fit has a name of its own, drawn last.
     // A narrow chart has room for the names on the best line only.
     o.rows.filter((r) => r.named && !r.dim && (r.best || o.size.width > 640) && r.group !== o.rows.find((f) => f.fit)?.group),
-    (r: Row) => r.group || r.key,
+    (r: Row) => modelLabel(r.short),
     (a: Row, b: Row) => Number(!!a.mine || !!a.pinned) - Number(!!b.mine || !!b.pinned)
-      || Number(!!a.best) - Number(!!b.best) || b.v[1] - a.v[1],
+      || Number(!!a.best) - Number(!!b.best) || (ay.higherBetter ? a.v[1] - b.v[1] : b.v[1] - a.v[1]),
   ) : [];
   const labelKeys = new Set(namedRows.map((r: Row) => r.key));
 

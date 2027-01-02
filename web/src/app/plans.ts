@@ -38,8 +38,11 @@ export function measuredPlans(products: any[], windows: any[] = []): Plan[] {
     .sort((a: Plan, b: Plan) => a.provider.localeCompare(b.provider) || a.value - b.value);
 }
 
+/** Whose plan pays for an entity. An agent needs both: the provider's own tool, and the provider's model in it. */
 export function providerOf(entity: any) {
-  const text = `${entity.provider ?? ""} ${entity.family ?? ""} ${entity.agent ?? ""}`.toLowerCase();
+  if (entity.agent) return /claude code/i.test(entity.agent) && /claude/i.test(entity.model) ? "claude"
+    : /codex/i.test(entity.agent) && /gpt|codex/i.test(entity.model) ? "codex" : null;
+  const text = `${entity.provider ?? ""} ${entity.family ?? ""}`.toLowerCase();
   return text.includes("anthropic") || text.includes("claude") ? "claude" : text.includes("openai") || text.includes("codex") ? "codex" : null;
 }
 

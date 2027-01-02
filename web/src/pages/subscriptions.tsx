@@ -136,7 +136,7 @@ function Subscriptions() {
   // What a picture of the chart holds: every plan at its full colour, whichever one the pointer is on.
   const shared = (): Shared => ({ title: title(), source: source(), option: view() === "value" ? valueOption
     : (size) => optionPlans({ plans: series(), size, labels: names(), basis: basis(), score: scoreAxis() }) });
-  const modelsHref = () => `/models/?view=plans${view() === "dollar" ? "&basis=dollar" : ""}&lens=${encodeURIComponent(lens())}`;
+  const modelsHref = () => `/models/?price=plan&lens=${encodeURIComponent(lens())}`;
 
   const [limitFilter, setLimitFilter] = createSignal<"weekly" | "five_hour" | "all">("weekly");
   const [shown, setShown] = createSignal(20);
@@ -192,7 +192,7 @@ function Subscriptions() {
     </section>
 
     <Tools label="Chart" end={<>
-      <Show when={view() === "week" || view() === "dollar"}><a class="sb-chip" href={modelsHref()} title="Open this chart in Models, to add measures, limits and filters">Open in Models</a></Show>
+      <Show when={view() === "cost"}><a class="sb-chip" href={modelsHref()} title="Open this chart in Models, to add measures, limits and filters">Open in Models</a></Show>
       <ShareMenu shared={shared} /></>}>
       <Segmented label="View" size="sm" value={view()} onChange={setView} options={VIEWS.map((v) => ({ value: v.id, label: v.tab }))} />
       <Show when={view() !== "value"} fallback={<Segmented label="Limit" size="sm" value={trendWindow()} onChange={setTrendWindow}
