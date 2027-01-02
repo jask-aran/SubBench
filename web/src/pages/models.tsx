@@ -34,9 +34,6 @@ const FEW = 5;
 
 type Mode = "model" | "agent";
 const params = new URLSearchParams(location.search);
-// The plans are compared on the Subscriptions page. An old link to their view here goes there.
-const moved = params.get("view") === "plans";
-if (moved) location.replace(`/?view=${params.get("basis") === "dollar" ? "dollar" : "week"}${params.get("lens") ? `&lens=${encodeURIComponent(params.get("lens")!)}` : ""}`);
 const toLog = (pos: number, [lo, hi]: [number, number]) => 10 ** (Math.log10(lo) + (Math.log10(hi) - Math.log10(lo)) * pos / 1000);
 const NONE = "";
 
@@ -55,14 +52,12 @@ function Models() {
   const viaPlans = () => priceBasis() === "plan" && axes().includes("res:cost");
 
   const [mode, setMode] = createSignal<Mode>(params.get("mode") === "agent" ? "agent" : "model");
-  // The chart's axes from the address. An older link could hold the score on X, or another benchmark on Y.
-  const asY = params.get("y") || "score", asX = params.get("x") || "res:cost";
-  const [lens, setLens] = createSignal(asY.startsWith("lens:") ? asY.slice(5) : params.get("lens") || "aa-intelligence");
+  const [lens, setLens] = createSignal(params.get("lens") || "aa-intelligence");
   const yAxis = () => "score";
   // What the reader asked for on X and Z. A benchmark without it shows another measure, and the next one that has it
   // shows it again, so a reader can go through the benchmarks on one X.
-  const [wantX, setX] = createSignal(asX !== "score" ? asX : asY !== "score" && !asY.startsWith("lens:") ? asY : "res:cost");
-  const [wantZ, setZ] = createSignal(params.get("z") === "score" ? NONE : params.get("z") ?? (params.has("x") || params.has("y") ? NONE : "res:time"));
+  const [wantX, setX] = createSignal(params.get("x") || "res:cost");
+  const [wantZ, setZ] = createSignal(params.get("z") ?? (params.has("x") ? NONE : "res:time"));
   const [log, setLog] = createSignal(true);
   const [tiers, setTiers] = createSignal(true);
   const [labels, setLabels] = createSignal(true);
@@ -575,4 +570,4 @@ function Models() {
   </Site>;
 }
 
-if (!moved) mount(() => <Models />);
+mount(() => <Models />);

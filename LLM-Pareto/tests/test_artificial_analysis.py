@@ -30,13 +30,9 @@ def model_record(slug: str, **overrides) -> dict:
         "intelligenceIndexCostPerTask": {
             "cost": {"total": 1.5, "nonCacheInput": 0.1, "cacheWrite": 0.2, "cacheRead": 0.3,
                      "answer": 0.4, "reasoning": 0.5},
-            "evaluations": [{"slug": "terminalbench-4-0", "weightedCostPerTask": 0.25}],
+            "evaluations": [{"slug": "terminalbench-4-1", "weightedCostPerTask": 0.25}],
         },
-        "intelligenceIndexEvaluations": [
-            {"slug": "terminalbench-4-0", "score": 0.5, "costPerTask": 2.0, "timePerTask": 900.0, "outputTokensPerTask": 9000.0},
-            {"slug": "brand-new-eval", "score": 0.7, "costPerTask": 0.2, "timePerTask": 30.0, "outputTokensPerTask": 500.0},
-        ],
-        "terminalBench40": 0.5, "gpqa": None,
+        "terminalBench41": 0.5, "gpqa": None,
     }
     record.update(overrides)
     return record
@@ -56,33 +52,23 @@ def agent_record(identifier: str, model: str, cost: float | None = 3.0) -> dict:
 
 class EvaluationSchemaTest(unittest.TestCase):
     def test_a_missing_reference_model_falls_back_to_every_model(self) -> None:
-        records = {"a": model_record("a", gpqa=0.8, terminalBench40=None), "b": model_record("b")}
+        records = {"a": model_record("a", gpqa=0.8, terminalBench41=None), "b": model_record("b")}
         fields = aa.evaluation_schema(records, "gone-from-the-site")
         self.assertIn("gpqa", fields)
-        self.assertIn("terminalBench40", fields)
+        self.assertIn("terminalBench41", fields)
 
     def test_a_present_reference_narrows_the_fields(self) -> None:
-        records = {"a": model_record("a", gpqa=0.8, terminalBench40=None), "b": model_record("b")}
-        self.assertEqual(set(aa.evaluation_schema(records, "b")), {"terminalBench40"})
-
-
-class IndexEvaluationsTest(unittest.TestCase):
-    def test_each_evaluation_carries_its_own_resources_and_weight(self) -> None:
-        rows = {row["slug"]: row for row in aa.index_evaluations(model_record("a"))}
-        self.assertEqual(rows["terminalbench-4-0"]["cost_per_task"], 2.0)
-        self.assertEqual(rows["terminalbench-4-0"]["time_per_task"], 900.0)
-        self.assertEqual(rows["terminalbench-4-0"]["weighted_cost_per_task"], 0.25)
-        self.assertEqual(rows["terminalbench-4-0"]["label"], "Terminal-Bench 4.0")
-        # An evaluation the scraper has never heard of is still collected.
-        self.assertEqual(rows["brand-new-eval"]["label"], "Brand New Eval")
+        records = {"a": model_record("a", gpqa=0.8, terminalBench41=None), "b": model_record("b")}
+        self.assertEqual(set(aa.evaluation_schema(records, "b")), {"terminalBench41"})
 
 
 class ModelDetailsTest(unittest.TestCase):
-    def test_details_need_no_coding_page_and_read_one_page_per_unseen_model(self) -> None:
+    def test_details_read_one_page_per_unseen_model(self) -> None:
         pages = {
             # The first page also carries model c, as a chart default.
             f"{aa.BASE}/models/a": flight_page(model_record("a"), model_record("c")),
             f"{aa.BASE}/models/b": flight_page(model_record("b")),
+            f"{aa.BASE}/evaluations/terminalbench-4-1": flight_page(),
         }
         fetched: list[str] = []
 
@@ -94,23 +80,21 @@ class ModelDetailsTest(unittest.TestCase):
         models = {model["slug"]: model for model in result["data"]["models"]}
         self.assertEqual(sorted(models), ["a", "b", "c"])
         self.assertNotIn(f"{aa.BASE}/models/c", fetched)
-        self.assertIsNone(models["a"]["coding_index"])
         self.assertEqual(models["a"]["cost_per_task"], 1.5)
         self.assertEqual(models["a"]["time_per_task"], 600.0)
-        self.assertEqual(len(models["a"]["index_evaluations"]), 2)
+        self.assertEqual(len(models["a"]["index_evaluations"]), 1)
 
     def test_a_model_without_a_record_is_reported_not_invented(self) -> None:
         with self.assertRaises(aa.ExtractionError):
             aa.extract_models(["a", "missing"], workers=1, fetcher=lambda url: flight_page(model_record("a")))
 
 
-class RebuiltEvaluationsTest(unittest.TestCase):
-    """Since 2026-11-14 the records carry no intelligenceIndexEvaluations; the rows are rebuilt."""
+class IndexEvaluationsTest(unittest.TestCase):
+    """The rows are computed from a record, as the site computes them."""
 
     def record(self, **extra) -> dict:
         record = model_record("m", **extra)
-        del record["intelligenceIndexEvaluations"]
-        record["intelligenceIndexCostPerTask"]["evaluations"] = [{"slug": "terminalbench-4-0", "weightedCostPerTask": 0.25}]
+        record["intelligenceIndexCostPerTask"]["evaluations"] = [{"slug": "terminalbench-4-1", "weightedCostPerTask": 0.25}]
         # 5000 output tokens per task over 600 s: the index's own speed is 25/3 tokens a second.
         return record
 
@@ -121,20 +105,9 @@ class RebuiltEvaluationsTest(unittest.TestCase):
         self.assertIsNone(row["time_per_task"])
         self.assertIsNone(row["output_tokens_per_task"])
 
-    def test_token_counts_give_tokens_and_time(self) -> None:
-        counts = {"terminalBench40": {"answer": 6600, "reasoning": 59400, "input": 1}}
-        [row] = aa.index_evaluations(self.record(canonicalEvalTokenCounts=counts))
-        self.assertAlmostEqual(row["output_tokens_per_task"], 1000.0)  # 66000 tokens / 66 tasks
-        self.assertAlmostEqual(row["time_per_task"], 120.0)  # 1000 tokens at 25/3 a second
-
     def test_archived_tokens_are_carried_only_while_they_reproduce_the_index_tokens(self) -> None:
         # Index output tokens per task are the weighted sum of the per-evaluation tokens.
-        # A model has one of each alternative pair (Terminal-Bench 4.0/4.1 and
-        # CritPt v2 Hard/FrontierPhysics), not both; its weights sum to 1.
-        known = {
-            slug: 1000.0 for slug in aa.INDEX_EVALUATIONS
-            if slug not in ("terminalbench-4-1", "frontierphysics")
-        }
+        known = dict.fromkeys(aa.INDEX_EVALUATIONS, 1000.0)
         record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
         self.assertTrue(aa.carry_eval_tokens(record, known))
         [row] = aa.index_evaluations(record)
@@ -151,14 +124,6 @@ class RebuiltEvaluationsTest(unittest.TestCase):
         self.assertEqual(row["label"], "Terminal-Bench 4.1")
         self.assertEqual(row["score"], 0.4)
         self.assertAlmostEqual(row["cost_per_task"], 3.0)
-
-    def test_tokens_carry_for_a_model_on_terminal_bench_4_1(self) -> None:
-        known = {
-            slug: 1000.0 for slug in aa.INDEX_EVALUATIONS
-            if slug not in ("terminalbench-4-0", "frontierphysics")
-        }
-        record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
-        self.assertTrue(aa.carry_eval_tokens(record, known))
 
     def test_automation_and_frontiercode_scores_use_the_record_keys(self) -> None:
         record = self.record(automationbenchPartialScore=0.81, frontiercode20=0.52)
@@ -180,29 +145,21 @@ class RebuiltEvaluationsTest(unittest.TestCase):
         self.assertEqual(row["score"], 0.34)
         self.assertAlmostEqual(row["cost_per_task"], 2.0)  # 0.2 weighted / 0.10 weight
 
-    def test_frontier_physics_tokens_carry_with_the_evolving_index(self) -> None:
-        known = {
-            slug: 1000.0 for slug in aa.INDEX_EVALUATIONS
-            if slug not in ("terminalbench-4-0", "critpt-v2-hard")
-        }
-        record = self.record(intelligenceIndexOutputTokensPerTask={"output": 1000.0})
-        self.assertTrue(aa.carry_eval_tokens(record, known))
-
     def test_an_unknown_evaluation_is_left_out_and_named(self) -> None:
         record = self.record()
         record["intelligenceIndexCostPerTask"]["evaluations"].append({"slug": "new-bench", "weightedCostPerTask": 0.1})
-        self.assertEqual([row["slug"] for row in aa.index_evaluations(record)], ["terminalbench-4-0"])
+        self.assertEqual([row["slug"] for row in aa.index_evaluations(record)], ["terminalbench-4-1"])
         self.assertEqual(aa.unknown_evaluations([record]), ["new-bench"])
 
     def test_an_evaluations_own_page_gives_tokens_and_time(self) -> None:
         page = flight_page({"id": "1", "slug": "m", "name": "M", "tokenCounts": {"outputTokens": 66000}, "evalTimePerTask": 90.5},
                            {"id": "2", "slug": "n", "name": "N", "tokenCounts": {"outputTokens": 0}, "evalTimePerTask": "$undefined"})
-        self.assertEqual(aa.eval_usage(page, "terminalbench-4-0"), {"m": {"output_tokens": 1000.0, "time": 90.5}})
+        self.assertEqual(aa.eval_usage(page, "terminalbench-4-1"), {"m": {"output_tokens": 1000.0, "time": 90.5}})
         records, asked = {"m": self.record()}, []
         aa._attach_eval_usage(records, 1.0, lambda url: asked.append(url) or page)
         [row] = aa.index_evaluations(records["m"])
         self.assertEqual((row["output_tokens_per_task"], row["time_per_task"]), (1000.0, 90.5))
-        self.assertEqual(asked, [f"{aa.BASE}/evaluations/terminalbench-4-0"])
+        self.assertEqual(asked, [f"{aa.BASE}/evaluations/terminalbench-4-1"])
 
 
 class FetchRetryTest(unittest.TestCase):
@@ -256,7 +213,7 @@ class CatalogueTest(unittest.TestCase):
         page = flight_page(*rows)
         everything = aa.build_model_catalog(eligibility="all", verbose=True, page=page)["data"]["models"]
         self.assertEqual({item["slug"] for item in everything}, {"new-model", "unpriced"})
-        full = aa.build_model_catalog(eligibility="full", page=page)["data"]["models"]
+        full = aa.build_model_catalog(eligibility="general", page=page)["data"]["models"]
         self.assertEqual([item["slug"] for item in full], ["new-model"])
 
     def test_rows_that_name_only_their_release_take_the_slug_of_the_record_with_their_id(self) -> None:

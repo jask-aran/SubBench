@@ -39,8 +39,8 @@ function send(res, status, body, type = "text/plain; charset=utf-8") {
   res.end(body);
 }
 
-// Mirrors Cloudflare's default html_handling: /frontier and /frontier/ both serve
-// frontier/index.html.
+// Mirrors Cloudflare's default html_handling: /models and /models/ both serve
+// models/index.html.
 function resolve(urlPath) {
   const clean = decodeURIComponent(urlPath.split("?")[0].split("#")[0]);
   const target = path.normalize(path.join(ROOT, clean));

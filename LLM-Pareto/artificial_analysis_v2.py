@@ -9,12 +9,10 @@ notice. Everything here is therefore written to degrade rather than fail: a sour
 gone away leaves its fields null, and `--check` exercises every mode against the live site
 and says exactly what is missing. Run it before trusting a collection.
 
-Site changes this version follows (checked 2026-11):
+Site changes this version follows (checked 2027-01):
 
-* The per-model Coding Index is retired; /models/capabilities/coding now redirects to the
-  coding-agent leaderboard. Coding is measured per harness-model configuration.
-* The Intelligence Index evaluations are listed per model in
-  `intelligenceIndexEvaluations`, each with its own score, cost, time and output tokens.
+* A model record has the score and weighted cost of each Intelligence Index evaluation. Time and
+  output tokens come from that evaluation's own page, for the models its charts show.
 * A model page with `?models=a,b,c` no longer embeds every requested model, so details are
   read one page per model, skipping models an earlier page already carried.
 * Coding-agent records no longer carry `hostModelSlug`; the host model is its display name
@@ -24,7 +22,6 @@ Site changes this version follows (checked 2026-11):
 from __future__ import annotations
 
 import argparse
-import html
 import json
 import re
 import sys
@@ -50,7 +47,6 @@ AGENTS_URL = f"{BASE}/agents/coding-agents"
 INDEX_EVALUATION_LABELS = {
     "aa-briefcase": "AA Briefcase",
     "automationbench-aa": "AutomationBench",
-    "terminalbench-4-0": "Terminal-Bench 4.0",
     "terminalbench-4-1": "Terminal-Bench 4.1",
     "terminal-bench-science": "Terminal-Bench Science",
     "frontierphysics": "FrontierPhysics",
@@ -58,7 +54,6 @@ INDEX_EVALUATION_LABELS = {
     "omniscience": "AA Omniscience",
     "gdp-pdf": "GDP-PDF",
     "hle-diamond": "HLE Diamond",
-    "critpt-v2-hard": "CritPt v2 Hard",
 }
 
 # Evaluation fields present in Artificial Analysis' canonical model records.
@@ -100,8 +95,7 @@ DEFAULT_MODEL_FIELDS = (
     "cost_per_task", "cost_per_task_breakdown", "input_tokens_per_task",
     "output_tokens_per_task", "reasoning_tokens_per_task", "time_per_task",
     "output_speed_tokens_per_second", "end_to_end_response_time",
-    "time_to_first_answer_token", "coding_index", "coding_cost_per_task",
-    "coding_cost_per_task_breakdown", "coding_time_per_task",
+    "time_to_first_answer_token",
     "model_metadata.release_date",
 )
 DEFAULT_CATALOG_FIELDS = (
@@ -119,14 +113,12 @@ FIELD_GROUPS = {
     "cost": (
         "cost_per_task", "cost_per_task_breakdown",
         "intelligence_index_total_cost_breakdown",
-        "intelligence_evaluation_cost_contributions", "coding_cost_per_task",
-        "coding_cost_per_task_breakdown", "coding_index_total_cost_breakdown",
+        "intelligence_evaluation_cost_contributions",
     ),
     "tokens": (
         "input_tokens_per_task", "output_tokens_per_task",
         "reasoning_tokens_per_task", "output_tokens_per_task_breakdown",
         "canonical_intelligence_index_token_totals",
-        "coding_output_tokens_per_task",
     ),
     "timing": (
         "time_per_task", "output_speed_tokens_per_second",
@@ -138,13 +130,6 @@ FIELD_GROUPS = {
     ),
     "evaluations": (
         "intelligence_index", "intelligence_evaluations", "index_evaluations", "benchmark_details",
-        "coding_index",
-    ),
-    "coding": (
-        "coding_index", "coding_cost_per_task", "coding_cost_per_task_breakdown",
-        "coding_time_per_task", "coding_output_tokens_per_task",
-        "coding_index_total_cost_breakdown", "benchmark_details.coding_sub_scores",
-        "benchmark_details.coding_weighted_index",
     ),
     "metadata": ("model_metadata", "result_status"),
     "performance": (
@@ -282,14 +267,6 @@ def _canonical_model_record(record: dict[str, Any]) -> bool:
     return required.issubset(record)
 
 
-def _canonical_coding_record(record: dict[str, Any]) -> bool:
-    required = {
-        "id", "slug", "name", "headlineValue", "costPerTask",
-        "timePerTaskSeconds", "outputTokensPerTask",
-    }
-    return required.issubset(record)
-
-
 def _canonical_agent_record(record: dict[str, Any]) -> bool:
     # hostModelSlug was dropped from these records in 2026; the host model is now named by
     # display.model and modelCreators, so it is not required.
@@ -421,48 +398,6 @@ def _objects_around_marker(text: str, marker: str) -> Iterable[dict[str, Any]]:
                 break
 
 
-def extract_records(page: str, slug: str) -> list[dict[str, Any]]:
-    parser = _ScriptParser()
-    parser.feed(page)
-    records: list[dict[str, Any]] = []
-    markers = (f'"slug":"{slug}"', f'"detailsUrl":"/models/{slug}"')
-
-    for attrs, script in parser.scripts:
-        if attrs.get("type") == "application/ld+json":
-            try:
-                decoded = json.loads(script)
-            except json.JSONDecodeError:
-                continue
-            for item in _walk(decoded):
-                if isinstance(item, dict) and (
-                    item.get("slug") == slug or item.get("detailsUrl") == f"/models/{slug}"
-                ):
-                    records.append(item)
-
-        payload = _decode_flight_script(script)
-        if payload:
-            for marker in markers:
-                records.extend(_objects_around_marker(payload, marker))
-
-    if not records:
-        raise ExtractionError(f"No embedded data found for model slug {slug!r}")
-    return records
-
-
-def _find(records: Iterable[dict[str, Any]], key: str) -> Any:
-    for record in records:
-        if key in record and record[key] is not None:
-            return record[key]
-    return None
-
-
-def _find_record(records: Iterable[dict[str, Any]], *keys: str) -> dict[str, Any] | None:
-    for record in records:
-        if all(key in record for key in keys):
-            return record
-    return None
-
-
 def _required(value: Any, field: str) -> Any:
     if value is None:
         raise ExtractionError(f"Required field {field!r} was not present in the page data")
@@ -510,13 +445,6 @@ def with_identity_fields(fields: Iterable[str], required: Iterable[str]) -> list
     return list(dict.fromkeys((*required, *fields)))
 
 
-def _canonical_model(records: Iterable[dict[str, Any]], slug: str) -> dict[str, Any] | None:
-    for record in records:
-        if record.get("slug") == slug and "intelligenceIndexCostPerTask" in record:
-            return record
-    return None
-
-
 def evaluation_schema(
     page_or_records: str | dict[str, dict[str, Any]],
     reference_slug: str | None = EVALUATION_REFERENCE_MODEL,
@@ -541,28 +469,22 @@ def evaluation_schema(
     }
 
 
-# Each evaluation of the Intelligence Index: its weight in the index, its task count, its key in
-# canonicalEvalTokenCounts, and where a model record holds its score. Since 2026-11-14 the site
-# publishes no per-evaluation cost, time or tokens; it computes them in the browser from these.
-# Checked against the 2026-11-13 archive (103 models), where AA still published them: cost =
-# weighted cost / weight, and tokens = token count / tasks, are exact for every model; time =
-# tokens / the index's own output speed is exact for all 102 models with a time.
-INDEX_EVALUATIONS: dict[str, tuple[float, int, str, tuple[str, ...]]] = {
-    "aa-briefcase": (0.15, 91, "briefcase", ("briefcaseBreakdown", "overall", "elo")),
-    "automationbench-aa": (0.05, 657, "automationbench", ("automationbenchPartialScore",)),
-    "terminalbench-4-0": (0.10, 66, "terminalBench40", ("terminalBench40",)),
-    # Terminal-Bench 4.1 (2026-12) keeps 4.0's 66 tasks with stricter verifiers. AA moves models
-    # to it as it rescores them, so for now a record lists one or the other, never both.
-    "terminalbench-4-1": (0.10, 66, "terminalBench41", ("terminalBench41",)),
-    "frontiercode-2-0": (0.15, 132, "frontiercode20", ("frontiercode20",)),
-    "omniscience": (0.15, 3000, "omniscience", ("omniscience",)),
-    "gdp-pdf": (0.05, 100, "gdpPdf", ("gdpPdfAllPass",)),
-    "hle-diamond": (0.10, 1000, "hleDiamond", ("hleDiamond",)),
-    "critpt-v2-hard": (0.10, 40, "critptAgenticHard", ("critptAgenticHard",)),
-    # FrontierPhysics (2026-12) occupies CritPt v2 Hard's 10% slot in the records that
-    # carry it; the two do not appear together. Its page says AA runs 54 tasks.
-    "frontierphysics": (0.10, 54, "frontierphysics", ("frontierphysics",)),
-    "terminal-bench-science": (0.15, 70, "terminalBenchScience", ("terminalBenchScience",)),
+# Each evaluation of the Intelligence Index: its weight in the index, its task count, and where a
+# model record holds its score. The site publishes no cost per evaluation; it computes it in the
+# browser. Checked against the 2026-11-13 archive (103 models), where AA still published them:
+# cost = weighted cost / weight is exact for every model, and time = tokens / the index's own
+# output speed is exact for all 102 models with a time.
+INDEX_EVALUATIONS: dict[str, tuple[float, int, tuple[str, ...]]] = {
+    "aa-briefcase": (0.15, 91, ("briefcaseBreakdown", "overall", "elo")),
+    "automationbench-aa": (0.05, 657, ("automationbenchPartialScore",)),
+    "terminalbench-4-1": (0.10, 66, ("terminalBench41",)),
+    "frontiercode-2-0": (0.15, 132, ("frontiercode20",)),
+    "omniscience": (0.15, 3000, ("omniscience",)),
+    "gdp-pdf": (0.05, 100, ("gdpPdfAllPass",)),
+    "hle-diamond": (0.10, 1000, ("hleDiamond",)),
+    # Its page says AA runs 54 tasks.
+    "frontierphysics": (0.10, 54, ("frontierphysics",)),
+    "terminal-bench-science": (0.15, 70, ("terminalBenchScience",)),
 }
 
 
@@ -579,7 +501,7 @@ def carry_eval_tokens(record: dict[str, Any], known: dict[str, float] | None) ->
     index's output tokens per task, which is the weighted sum of the per-evaluation tokens; the
     earlier tokens are used only when they reproduce that sum, so a re-run model gets None.
     """
-    if not known or "canonicalEvalTokenCounts" in record or "intelligenceIndexEvaluations" in record:
+    if not known:
         return False
     output = (record.get("intelligenceIndexOutputTokensPerTask") or {}).get("output")
     # The known slugs are one model's own evaluations, a subset of INDEX_EVALUATIONS (which lists
@@ -600,14 +522,13 @@ def _dig(record: dict[str, Any], path: tuple[str, ...]) -> Any:
     return value if isinstance(value, (int, float)) else None
 
 
-def _rebuilt_index_evaluations(model: dict[str, Any], weighted: dict[str, Any]) -> list[dict[str, Any]]:
+def _index_rows(model: dict[str, Any], weighted: dict[str, Any]) -> list[dict[str, Any]]:
     """The per-evaluation rows, computed as the site computes them (see INDEX_EVALUATIONS).
 
     Cost and score come from every model record. Tokens and time come from the evaluations' own
     pages, which carry them only for the ~29 models their charts show by default; for the others
     they are None. An evaluation that INDEX_EVALUATIONS lacks is left out, and `check` names it.
     """
-    counts = model.get("canonicalEvalTokenCounts") or {}
     carried = model.get(CARRIED_TOKENS_KEY) or {}
     output = (model.get("intelligenceIndexOutputTokensPerTask") or {}).get("output")
     index_time = model.get("intelligenceIndexTimePerTask")
@@ -619,15 +540,9 @@ def _rebuilt_index_evaluations(model: dict[str, Any], weighted: dict[str, Any]) 
         known = INDEX_EVALUATIONS.get(slug)
         if known is None:
             continue
-        weight, tasks, token_key, score_path = known
-        tokens = counts.get(token_key) or {}
-        per_task = (
-            (tokens["answer"] + tokens["reasoning"]) / tasks
-            if isinstance(tokens.get("answer"), (int, float)) and isinstance(tokens.get("reasoning"), (int, float))
-            else carried.get(slug)
-        )
+        weight, _, score_path = known
         usage = (model.get(EVAL_USAGE_KEY) or {}).get(slug) or {}
-        per_task = usage.get("output_tokens", per_task)
+        per_task = usage.get("output_tokens", carried.get(slug))
         rows.append({
             "slug": slug,
             "label": INDEX_EVALUATION_LABELS.get(slug) or slug.replace("-", " ").title(),
@@ -648,27 +563,7 @@ def index_evaluations(model: dict[str, Any] | None) -> list[dict[str, Any]]:
         item.get("slug"): item.get("weightedCostPerTask")
         for item in ((model.get("intelligenceIndexCostPerTask") or {}).get("evaluations") or [])
     }
-    if "intelligenceIndexEvaluations" not in model:
-        return _rebuilt_index_evaluations(model, weighted)
-    rows = []
-    for item in model.get("intelligenceIndexEvaluations") or []:
-        slug = item.get("slug")
-        if not slug:
-            continue
-        rows.append({
-            "slug": slug,
-            "label": INDEX_EVALUATION_LABELS.get(slug) or slug.replace("-", " ").title(),
-            "score": item.get("score"),
-            "cost_per_task": item.get("costPerTask"),
-            "time_per_task": item.get("timePerTask"),
-            "output_tokens_per_task": item.get("outputTokensPerTask"),
-            "weighted_cost_per_task": weighted.get(slug),
-        })
-    return rows
-
-
-# An evaluation's page where its address is not its slug.
-EVALUATION_PAGES = {"critpt-v2-hard": "critpt-v2"}
+    return _index_rows(model, weighted)
 
 
 def unknown_evaluations(records: Iterable[dict[str, Any]]) -> list[str]:
@@ -707,12 +602,12 @@ def _attach_eval_usage(records: dict[str, dict[str, Any]], timeout: float, fetch
     """
     pages = {} if pages is None else pages
     for slug in INDEX_EVALUATIONS:
-        holders = [record for record in records.values() if "intelligenceIndexEvaluations" not in record and any(
+        holders = [record for record in records.values() if any(
             item.get("slug") == slug for item in ((record.get("intelligenceIndexCostPerTask") or {}).get("evaluations") or []))]
         if not holders:
             continue
         if slug not in pages:
-            url = f"{BASE}/evaluations/{EVALUATION_PAGES.get(slug, slug)}"
+            url = f"{BASE}/evaluations/{slug}"
             try:
                 pages[slug] = eval_usage((fetcher or (lambda address: fetch(address, timeout)))(url), slug)
             except ExtractionError:
@@ -762,276 +657,147 @@ def collect_model_records(
     return records, sources
 
 
-def extract_single_model(
-    slug: str,
-    timeout: float = 30.0,
-    *,
-    general_page: str | None = None,
-    coding_page: str | None = None,
-    evaluation_fields: dict[str, str] | None = None,
+def normalise_model(
+    general_model: dict[str, Any],
+    evaluation_fields: dict[str, str],
     evaluation_reference_model: str | None = EVALUATION_REFERENCE_MODEL,
     collected_at: str | None = None,
-    general_record: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """One model's normalised record.
-
-    general_record: the model's canonical record when the caller already has it (from
-    collect_model_records); its page is then not fetched again. coding_page: a page with the
-    retired per-model Coding Index, for archived pages only; without it the coding fields
-    are null.
-    """
-    if not re.fullmatch(r"[a-z0-9][a-z0-9-]*", slug):
-        raise ExtractionError(f"Invalid model slug: {slug!r}")
-
-    if general_record is not None:
-        general = [general_record]
-        general_html = None
-    else:
-        general_html = general_page or fetch(f"{BASE}/models/{slug}", timeout)
-        general = extract_records(general_html, slug)
-    coding: list[dict[str, Any]] = []
-    if coding_page:
-        try:
-            coding = extract_records(coding_page, slug)
-        except ExtractionError:
-            coding = []
-    if evaluation_fields is None:
-        evaluation_fields = evaluation_schema(
-            general_html if general_html is not None else {slug: general_record or {}},
-            evaluation_reference_model,
-        )
-
-    general_cost = _find_record(general, "answer", "reasoning", "cacheWrite", "cacheHit", "input")
-    general_tokens = _find_record(general, "answer", "reasoning")
-    general_time_minutes = _find(general, "timePerTask")
-
-    # The larger RSC model record contains latency and exact aggregate fields.
-    general_model = _canonical_model(general, slug)
-    if general_model:
-        canonical_cost = (general_model.get("intelligenceIndexCostPerTask") or {}).get("cost")
-        canonical_tokens = general_model.get("intelligenceIndexOutputTokensPerTask")
-        if canonical_cost:
-            general_cost = {
-                "input": canonical_cost.get("nonCacheInput"),
-                "answer": canonical_cost.get("answer"),
-                "reasoning": canonical_cost.get("reasoning"),
-                "cacheWrite": canonical_cost.get("cacheWrite"),
-                "cacheHit": canonical_cost.get("cacheRead"),
-            }
-        if canonical_tokens:
-            general_tokens = canonical_tokens
-        if general_model.get("intelligenceIndexTimePerTask") is not None:
-            general_time_minutes = general_model["intelligenceIndexTimePerTask"] / 60
-
-    # The per-model Coding Index is retired; an archived coding page still supplies it.
-    coding_model = _find_record(coding, "slug", "headlineValue", "costPerTask", "timePerTaskSeconds") or {}
-    coding_cost = coding_model.get("costPerTask") or {}
-    coding_tokens = coding_model.get("outputTokensPerTask") or {}
-    coding_total_cost = coding_model.get("evalCost") or None
-    intelligence_cost_per_task = (general_model or {}).get("intelligenceIndexCostPerTask") or {}
-
-    if general_cost is None or general_tokens is None:
+    """One model's normalised record, from its canonical record (see collect_model_records)."""
+    cost = (general_model.get("intelligenceIndexCostPerTask") or {}).get("cost")
+    general_tokens = general_model.get("intelligenceIndexOutputTokensPerTask")
+    if not cost or not general_tokens:
         raise ExtractionError("General cost or token breakdown was not present")
+    input_cost = sum(cost.get(key) or 0 for key in ("nonCacheInput", "cacheWrite", "cacheRead"))
 
-    input_cost = sum(general_cost.get(key) or 0 for key in ("input", "cacheWrite", "cacheHit"))
+    name = general_model.get("name")
+    # AA publishes cost and token data before latency data for some newly listed models. Such a
+    # model keeps a null time instead of failing the collection.
+    time_seconds = general_model.get("intelligenceIndexTimePerTask")
 
-    # Prefer the canonical model record where available, while retaining the
-    # small JSON-LD chart records as stable fallbacks.
-    name = _find(general, "name") or _find(general, "label")
-    short_name = _find(general, "shortName") or name
-    intelligence_index = _find(general, "intelligenceIndex")
-    if intelligence_index is None:
-        intelligence_index = _find(general, "artificialAnalysisIntelligenceIndex")
+    e2e_data = general_model.get("endToEndResponseTime") or {}
+    ttft_data = general_model.get("timeToFirstAnswerToken") or {}
+    e2e = e2e_data.get("total")
+    ttft = ttft_data.get("total")
+    first_token = ttft_data.get("input")
+    input_tokens = general_model.get("inputTokensPerTask")
+    if input_tokens is None:
+        canonical = general_model.get("canonicalIntelligenceIndexTokenCount") or {}
+        per_task = general_model.get("intelligenceIndexOutputTokensPerTask") or {}
+        total_output = canonical.get("output")
+        output_per_task = per_task.get("output")
+        total_input = canonical.get("input")
+        if total_output and output_per_task and total_input is not None:
+            # Both canonical totals use the same weighted task denominator.
+            weighted_task_count = total_output / output_per_task
+            input_tokens = total_input / weighted_task_count
 
-    total_cost = _find(general, "costPerIntelligenceIndexTask")
-    if total_cost is None and general_model:
-        total_cost = ((general_model.get("intelligenceIndexCostPerTask") or {}).get("cost") or {}).get("total")
-    # AA publishes cost/token data before latency data for some newly listed
-    # models. Preserve the model with a null latency rather than rejecting the
-    # entire collection; the canonical source record remains available below.
-    time_seconds = float(general_time_minutes) * 60 if general_time_minutes is not None else None
-
-    e2e = None
-    ttft = None
-    first_token = None
-    input_tokens = None
-    if general_model:
-        e2e_data = general_model.get("endToEndResponseTime") or {}
-        ttft_data = general_model.get("timeToFirstAnswerToken") or {}
-        e2e = e2e_data.get("total")
-        ttft = ttft_data.get("total")
-        first_token = ttft_data.get("input")
-        input_tokens = general_model.get("inputTokensPerTask")
-        if input_tokens is None:
-            canonical = general_model.get("canonicalIntelligenceIndexTokenCount") or {}
-            per_task = general_model.get("intelligenceIndexOutputTokensPerTask") or {}
-            total_output = canonical.get("output")
-            output_per_task = per_task.get("output")
-            total_input = canonical.get("input")
-            if total_output and output_per_task and total_input is not None:
-                # Both canonical totals use the same weighted task denominator.
-                weighted_task_count = total_output / output_per_task
-                input_tokens = total_input / weighted_task_count
-
-    model = {
+    return {
         "collected_at": collected_at or datetime.now(timezone.utc).isoformat(),
-        "slug": slug,
+        "slug": general_model["slug"],
         "name": _required(name, "name"),
-        "short_name": _required(short_name, "short_name"),
-        "cost_per_task": _required(total_cost, "cost_per_task"),
+        "short_name": _required(general_model.get("shortName") or name, "short_name"),
+        "cost_per_task": _required(cost.get("total"), "cost_per_task"),
         "input_tokens_per_task": round(input_tokens, 2) if input_tokens is not None else None,
         "output_tokens_per_task": round(general_tokens["answer"], 2),
         "reasoning_tokens_per_task": round(general_tokens["reasoning"], 2),
-        "intelligence_index": _required(intelligence_index, "intelligence_index"),
+        "intelligence_index": _required(general_model.get("intelligenceIndex"), "intelligence_index"),
         "time_per_task": time_seconds,
         "output_speed_tokens_per_second": (
-            (general_model.get("outputSpeedVariance") or {}).get("median") if general_model else None
+            (general_model.get("outputSpeedVariance") or {}).get("median")
         ),
-        "output_speed_variance": general_model.get("outputSpeedVariance") if general_model else None,
-        "performance_by_prompt_type": (
-            general_model.get("performanceByPromptType") if general_model else None
-        ),
-        "performance_timeseries": general_model.get("timescaleData") if general_model else None,
+        "output_speed_variance": general_model.get("outputSpeedVariance"),
+        "performance_by_prompt_type": general_model.get("performanceByPromptType"),
+        "performance_timeseries": general_model.get("timescaleData"),
         "end_to_end_response_time": e2e,
-        "end_to_end_response_time_breakdown": (
-            general_model.get("endToEndResponseTime") if general_model else None
-        ),
+        "end_to_end_response_time_breakdown": general_model.get("endToEndResponseTime"),
         "time_to_first_token": first_token,
-        "time_to_first_token_variance": (
-            general_model.get("timeToFirstChunkVariance") if general_model else None
-        ),
+        "time_to_first_token_variance": general_model.get("timeToFirstChunkVariance"),
         "time_to_first_answer_token": ttft,
-        "time_to_first_answer_token_breakdown": (
-            general_model.get("timeToFirstAnswerToken") if general_model else None
-        ),
+        "time_to_first_answer_token_breakdown": general_model.get("timeToFirstAnswerToken"),
         "ttft": ttft,
         "output_tokens_per_task_breakdown": {
-            "total": (general_model.get("intelligenceIndexOutputTokensPerTask") or {}).get("output"),
+            "total": general_tokens.get("output"),
             "answer": general_tokens["answer"],
             "reasoning": general_tokens["reasoning"],
         },
         "cost_per_task_breakdown": {
             "input_tokens": input_cost,
-            "output_tokens": general_cost["answer"],
-            "reasoning_tokens": general_cost["reasoning"],
-            "cache_write": general_cost["cacheWrite"],
-            "cache_hit": general_cost["cacheHit"],
+            "output_tokens": cost.get("answer"),
+            "reasoning_tokens": cost.get("reasoning"),
+            "cache_write": cost.get("cacheWrite"),
+            "cache_hit": cost.get("cacheRead"),
         },
-        "intelligence_index_total_cost_breakdown": (
-            general_model.get("intelligenceIndexCost") if general_model else None
-        ),
+        "intelligence_index_total_cost_breakdown": general_model.get("intelligenceIndexCost"),
         "intelligence_evaluation_cost_contributions": (
-            intelligence_cost_per_task.get("evaluations") or []
+            general_model["intelligenceIndexCostPerTask"].get("evaluations") or []
         ),
-        "canonical_intelligence_index_token_totals": (
-            general_model.get("canonicalIntelligenceIndexTokenCount") if general_model else None
-        ),
+        "canonical_intelligence_index_token_totals": general_model.get("canonicalIntelligenceIndexTokenCount"),
         "intelligence_evaluations": {
-            output: general_model.get(source) if general_model else None
+            output: general_model.get(source)
             for source, output in evaluation_fields.items()
         },
         # Every evaluation inside the index, each with its own score, cost, time and tokens.
         "index_evaluations": index_evaluations(general_model),
         "evaluation_reference_model": evaluation_reference_model,
         "benchmark_details": {
-            "omniscience_breakdown": (
-                general_model.get("omniscienceBreakdown") if general_model else None
-            ),
-            "coding_sub_scores": coding_model.get("subScores"),
-            "coding_weighted_index": coding_model.get("weightedIndex"),
+            "omniscience_breakdown": general_model.get("omniscienceBreakdown"),
         },
         "result_status": {
-            "intelligence_index_is_estimated": (
-                general_model.get("intelligenceIndexIsEstimated") if general_model else None
-            ),
-            "performance_data_source": (
-                general_model.get("performanceDataSource") if general_model else None
-            ),
-            "micro_evaluations_enabled": (
-                general_model.get("microevalsEnabled") if general_model else None
-            ),
+            "intelligence_index_is_estimated": general_model.get("intelligenceIndexIsEstimated"),
+            "performance_data_source": general_model.get("performanceDataSource"),
+            "micro_evaluations_enabled": general_model.get("microevalsEnabled"),
         },
-        "coding_index": coding_model.get("headlineValue"),
-        "coding_cost_per_task": coding_cost.get("total"),
-        "coding_cost_per_task_breakdown": {
-            "input_tokens": coding_cost.get("input"),
-            "output_tokens": coding_cost.get("answer"),
-            "reasoning_tokens": coding_cost.get("reasoning"),
-            "cache_write": coding_cost.get("cacheWrite"),
-            "cache_hit": coding_cost.get("cacheRead"),
-        },
-        "coding_time_per_task": coding_model.get("timePerTaskSeconds"),
-        "coding_output_tokens_per_task": {
-            "total": coding_tokens.get("output"),
-            "answer": coding_tokens.get("answer"),
-            "reasoning": coding_tokens.get("reasoning"),
-        },
-        "coding_index_total_cost_breakdown": coding_total_cost,
         "model_metadata": {
-            "release_date": general_model.get("releaseDate") if general_model else None,
-            "creator": general_model.get("creator") if general_model else None,
-            "is_reasoning": general_model.get("isReasoning") if general_model else None,
-            "is_open_weights": general_model.get("isOpenWeights") if general_model else None,
-            "deprecated": general_model.get("deprecated") if general_model else None,
-            "deprecated_to": general_model.get("deprecatedTo") if general_model else None,
-            "knowledge_cutoff_date": (
-                general_model.get("knowledgeCutoffDate") if general_model else None
-            ),
-            "parameters": general_model.get("parameters") if general_model else None,
-            "active_parameters_billions": (
-                general_model.get("inferenceParametersActiveBillions") if general_model else None
-            ),
-            "size_class": general_model.get("sizeClass") if general_model else None,
-            "host_model_count": general_model.get("hostModelCount") if general_model else None,
-            "context_window_tokens": general_model.get("contextWindowTokens") if general_model else None,
+            "release_date": general_model.get("releaseDate"),
+            "creator": general_model.get("creator"),
+            "is_reasoning": general_model.get("isReasoning"),
+            "is_open_weights": general_model.get("isOpenWeights"),
+            "deprecated": general_model.get("deprecated"),
+            "deprecated_to": general_model.get("deprecatedTo"),
+            "knowledge_cutoff_date": general_model.get("knowledgeCutoffDate"),
+            "parameters": general_model.get("parameters"),
+            "active_parameters_billions": general_model.get("inferenceParametersActiveBillions"),
+            "size_class": general_model.get("sizeClass"),
+            "host_model_count": general_model.get("hostModelCount"),
+            "context_window_tokens": general_model.get("contextWindowTokens"),
             "modalities": {
                 "input": {
-                    "text": general_model.get("inputModalityText") if general_model else None,
-                    "image": general_model.get("inputModalityImage") if general_model else None,
-                    "speech": general_model.get("inputModalitySpeech") if general_model else None,
-                    "video": general_model.get("inputModalityVideo") if general_model else None,
+                    "text": general_model.get("inputModalityText"),
+                    "image": general_model.get("inputModalityImage"),
+                    "speech": general_model.get("inputModalitySpeech"),
+                    "video": general_model.get("inputModalityVideo"),
                 },
                 "output": {
-                    "text": general_model.get("outputModalityText") if general_model else None,
-                    "image": general_model.get("outputModalityImage") if general_model else None,
-                    "speech": general_model.get("outputModalitySpeech") if general_model else None,
-                    "video": general_model.get("outputModalityVideo") if general_model else None,
+                    "text": general_model.get("outputModalityText"),
+                    "image": general_model.get("outputModalityImage"),
+                    "speech": general_model.get("outputModalitySpeech"),
+                    "video": general_model.get("outputModalityVideo"),
                 },
             },
             "license": {
-                "name": general_model.get("licenseName") if general_model else None,
-                "url": general_model.get("licenseUrl") if general_model else None,
-                "commercial_allowed": (
-                    general_model.get("commercialAllowed") if general_model else None
-                ),
-                "open_source_categorization": (
-                    general_model.get("openSourceCategorization") if general_model else None
-                ),
-                "weights_source_url": (
-                    general_model.get("modelWeightsSourceUrl") if general_model else None
-                ),
+                "name": general_model.get("licenseName"),
+                "url": general_model.get("licenseUrl"),
+                "commercial_allowed": general_model.get("commercialAllowed"),
+                "open_source_categorization": general_model.get("openSourceCategorization"),
+                "weights_source_url": general_model.get("modelWeightsSourceUrl"),
             },
-            "input_price_per_million_tokens": general_model.get("price1mInputTokens") if general_model else None,
-            "output_price_per_million_tokens": general_model.get("price1mOutputTokens") if general_model else None,
-            "cache_hit_price_per_million_tokens": general_model.get("cacheHitPrice") if general_model else None,
-            "cache_write_price_per_million_tokens": general_model.get("cacheWritePrice") if general_model else None,
-            "cache_hit_discount_percent": (
-                general_model.get("cacheHitDiscountPercent") if general_model else None
-            ),
+            "input_price_per_million_tokens": general_model.get("price1mInputTokens"),
+            "output_price_per_million_tokens": general_model.get("price1mOutputTokens"),
+            "cache_hit_price_per_million_tokens": general_model.get("cacheHitPrice"),
+            "cache_write_price_per_million_tokens": general_model.get("cacheWritePrice"),
+            "cache_hit_discount_percent": general_model.get("cacheHitDiscountPercent"),
             "blended_prices_per_million_tokens": {
-                "0_1_1": general_model.get("price1mBlended0To1To1") if general_model else None,
-                "0_3_1": general_model.get("price1mBlended0To3To1") if general_model else None,
-                "0_100_1": general_model.get("price1mBlended0To100To1") if general_model else None,
-                "7_2_1": general_model.get("price1mBlended7To2To1") if general_model else None,
-                "100_1_1": general_model.get("price1mBlended100To1To1") if general_model else None,
+                "0_1_1": general_model.get("price1mBlended0To1To1"),
+                "0_3_1": general_model.get("price1mBlended0To3To1"),
+                "0_100_1": general_model.get("price1mBlended0To100To1"),
+                "7_2_1": general_model.get("price1mBlended7To2To1"),
+                "100_1_1": general_model.get("price1mBlended100To1To1"),
             },
-            "image_price_per_thousand_1mp_images": (
-                general_model.get("pricePer1k1mpImages") if general_model else None
-            ),
+            "image_price_per_thousand_1mp_images": general_model.get("pricePer1k1mpImages"),
         },
-        "source_record": {"general": general_model, "coding": coding_model or None},
+        "source_record": {"general": general_model},
     }
-    return {"status": "success", "data": {"model": model}}
 
 
 def parse_slugs(values: list[str]) -> list[str]:
@@ -1078,16 +844,12 @@ def build_model_catalog(
     if not rows and not full:
         raise ExtractionError(f"No model rows found on {general_url}; the page layout has changed")
     general = {slug: {**rows.get(slug, {}), **full.get(slug, {})} for slug in {*rows, *full}}
-    coding: dict[str, dict[str, Any]] = {}
-    coding_url = None
     catalogue: list[dict[str, Any]] = []
     for slug, record in general.items():
-        coding_record = coding.get(slug) or {}
         # A leaderboard row gives the cost per task as a number; a full record as a breakdown.
         cost_field = record.get("intelligenceIndexCostPerTask")
         general_cost = cost_field if isinstance(cost_field, (int, float)) else (
             ((cost_field or {}).get("cost") or {}).get("total"))
-        coding_cost = ((coding_record.get("costPerTask") or {}).get("total"))
         item = {
             "slug": slug,
             "name": record.get("name"),
@@ -1103,12 +865,7 @@ def build_model_catalog(
             "is_open_weights": record.get("isOpenWeights"),
             "has_intelligence_index": record.get("intelligenceIndex") is not None,
             "has_general_cost_data": general_cost is not None,
-            "has_coding_index": (
-                record.get("codingIndex") is not None or coding_record.get("headlineValue") is not None
-            ),
-            # The per-model Coding Index is retired, so this is false for every current model.
-            "has_coding_cost_data": coding_cost is not None,
-            "source_record": {"general": record, "coding": coding_record or None},
+            "source_record": {"general": record},
         }
         if not include_deprecated and item["deprecated"]:
             continue
@@ -1118,10 +875,6 @@ def build_model_catalog(
             "all": True,
             "active": not item["deprecated"] or include_deprecated,
             "general": item["has_general_cost_data"],
-            "coding": item["has_coding_cost_data"],
-            # "full" once meant general and coding data. With the Coding Index retired, a model
-            # with general cost data is as complete as the site makes it.
-            "full": item["has_general_cost_data"],
         }.get(eligibility)
         if eligible is None:
             raise ExtractionError(f"Unknown eligibility mode {eligibility!r}")
@@ -1147,7 +900,7 @@ def build_model_catalog(
             "since": since,
             "unresolved": unresolved,
             "output_fields": "all" if verbose else selected_fields,
-            "sources": {"general": general_url, "coding": coding_url},
+            "sources": {"general": general_url},
         },
     }
 
@@ -1292,15 +1045,7 @@ def extract_models(
             errors.append({"slug": slug, "error": "no model record on its page"})
             continue
         try:
-            response = extract_single_model(
-                slug,
-                timeout,
-                general_record=records[slug],
-                evaluation_fields=evaluation_fields,
-                evaluation_reference_model=evaluation_reference_model,
-                collected_at=collected_at,
-            )
-            models.append(response["data"]["model"])
+            models.append(normalise_model(records[slug], evaluation_fields, evaluation_reference_model, collected_at))
         except ExtractionError as exc:
             errors.append({"slug": slug, "error": str(exc)})
 
@@ -1309,7 +1054,6 @@ def extract_models(
             "Incomplete model records: " + json.dumps(errors, ensure_ascii=False)
         )
     general_url = sources.get(slugs[0])
-    coding_url = None
 
     selected_fields = with_identity_fields(
         fields or DEFAULT_MODEL_FIELDS,
@@ -1324,7 +1068,7 @@ def extract_models(
         "evaluation_reference_model": evaluation_reference_model,
         "evaluation_fields": list(evaluation_fields.values()),
         "unknown_index_evaluations": unknown_evaluations(records[slug] for slug in slugs if slug in records),
-        "sources": {"general": general_url, "coding": coding_url},
+        "sources": {"general": general_url},
         "output_fields": "all" if verbose else selected_fields,
     }
     data: dict[str, Any]
@@ -1417,7 +1161,7 @@ def main() -> int:
     parser.add_argument("--list-models", action="store_true", help="Return the model catalogue")
     parser.add_argument(
         "--eligibility",
-        choices=("all", "active", "general", "coding", "full"),
+        choices=("all", "active", "general"),
         default="active",
         help="Catalogue eligibility filter",
     )
@@ -1438,7 +1182,7 @@ def main() -> int:
         "--fields",
         action="append",
         help="Comma-separated dotted fields or groups: summary, cost, tokens, timing, "
-             "evaluations, coding, metadata, performance, source",
+             "evaluations, metadata, performance, source",
     )
     parser.add_argument("--verbose", action="store_true", help="Return every available field")
     parser.add_argument("--compact", action="store_true", help="Emit compact JSON")

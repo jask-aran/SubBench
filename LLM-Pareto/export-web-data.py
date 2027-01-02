@@ -199,23 +199,16 @@ def scalar(value: Any) -> float | None:
     return None
 
 
-def compact_resources(model: dict[str, Any], coding: bool = False) -> dict[str, Any]:
-    prefix = "coding_" if coding else ""
+def compact_resources(model: dict[str, Any]) -> dict[str, Any]:
     resources = {
-        "cost": model.get(f"{prefix}cost_per_task"),
-        "time": model.get(f"{prefix}time_per_task")
-        if coding
-        else model.get("time_per_task") or model.get("end_to_end_response_time"),
-        "output_tokens": scalar(model.get(f"{prefix}output_tokens_per_task"))
-        if coding
-        else scalar(model.get("output_tokens_per_task")),
-        "input_tokens": None if coding else scalar(model.get("input_tokens_per_task")),
-        "reasoning_tokens": None if coding else scalar(model.get("reasoning_tokens_per_task")),
-        "ttft": None if coding else model.get("time_to_first_token") or model.get("ttft"),
-        "first_answer": None if coding else model.get("time_to_first_answer_token"),
-        "output_speed": None if coding else model.get("output_speed_tokens_per_second"),
-        "steps": None,
-        "weighted_cost": None,
+        "cost": model.get("cost_per_task"),
+        "time": model.get("time_per_task") or model.get("end_to_end_response_time"),
+        "output_tokens": scalar(model.get("output_tokens_per_task")),
+        "input_tokens": scalar(model.get("input_tokens_per_task")),
+        "reasoning_tokens": scalar(model.get("reasoning_tokens_per_task")),
+        "ttft": model.get("time_to_first_token") or model.get("ttft"),
+        "first_answer": model.get("time_to_first_answer_token"),
+        "output_speed": model.get("output_speed_tokens_per_second"),
     }
     return {key: value for key, value in resources.items() if value is not None}
 
@@ -230,16 +223,8 @@ AGENT_COMPONENT_LABELS = {
     "frontiercode-v1.1-main": "FrontierCode v1.1",
     "frontiercode-v2.0": "FrontierCode v2.0",
 }
-# Metric ids of components this bundle published before, kept so links to them still work.
-LEGACY_AGENT_METRICS = {
-    "deep-swe": "agent-deepswe",
-    "terminal-bench-v2": "agent-terminal-bench-v2",
-    "swe-atlas-qna": "agent-swe-atlas-qna",
-}
-
-
 def agent_metric_id(key: str) -> str:
-    return LEGACY_AGENT_METRICS.get(key) or "agent-" + re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-")
+    return "agent-" + re.sub(r"[^a-z0-9]+", "-", key.lower()).strip("-")
 
 
 def display_name(slug: str) -> str:
@@ -397,16 +382,6 @@ def main() -> None:
             "description": "Artificial Analysis composite intelligence score.",
         },
         {
-            "id": "aa-coding",
-            "label": "Coding Index",
-            "short_label": "Coding",
-            "group": "AA indexes",
-            "entity_type": "model",
-            "format": "score100",
-            "composite": True,
-            "description": "Artificial Analysis composite coding score.",
-        },
-        {
             "id": "deepswe-pass1",
             "label": "DeepSWE Pass@1",
             "short_label": "DeepSWE P@1",
@@ -490,7 +465,6 @@ def main() -> None:
         }
 
         general_resources = compact_resources(model)
-        coding_resources = compact_resources(model, coding=True)
         if model.get("intelligence_index") is not None:
             observations.append(
                 observation(
@@ -504,19 +478,6 @@ def main() -> None:
                 )
             )
             metric_counts["aa-intelligence"] += 1
-        if model.get("coding_index") is not None:
-            observations.append(
-                observation(
-                    "model",
-                    slug,
-                    "aa-coding",
-                    model["coding_index"],
-                    coding_resources,
-                    "Artificial Analysis",
-                    "matched",
-                )
-            )
-            metric_counts["aa-coding"] += 1
 
         weighted_costs = {
             COST_SLUGS[item["slug"]]: item["weightedCostPerTask"]

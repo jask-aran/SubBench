@@ -283,10 +283,6 @@ def collect(args: argparse.Namespace) -> tuple[list[Path], dict[str, Any]]:
                         "all": True,
                         "active": not model.get("deprecated"),
                         "general": bool(model.get("has_general_cost_data")),
-                        "coding": bool(model.get("has_coding_cost_data")),
-                        # The per-model Coding Index is retired; general cost data is
-                        # everything a current model can have.
-                        "full": bool(model.get("has_general_cost_data")),
                     }[args.eligibility]
                     if model.get("deprecated") and not args.include_deprecated:
                         skipped.append({"slug": model["slug"], "reason": "deprecated"})
@@ -521,8 +517,6 @@ def query_cache(args: argparse.Namespace) -> dict[str, Any]:
                     "all": True,
                     "active": not record.get("deprecated") or args.include_deprecated,
                     "general": bool(record.get("has_general_cost_data")),
-                    "coding": bool(record.get("has_coding_cost_data")),
-                    "full": bool(record.get("has_general_cost_data")),
                 }[args.eligibility]
                 if eligible:
                     filtered.append(record)
@@ -631,7 +625,7 @@ def build_parser() -> argparse.ArgumentParser:
     collect_parser.add_argument("--no-catalogue", action="store_true")
     collect_parser.add_argument("--no-model-details", action="store_true")
     collect_parser.add_argument("--no-coding-agents", action="store_true")
-    collect_parser.add_argument("--eligibility", choices=("all", "active", "general", "coding", "full"), default="active")
+    collect_parser.add_argument("--eligibility", choices=("all", "active", "general"), default="active")
     collect_parser.add_argument("--include-deprecated", action="store_true")
     collect_parser.add_argument("--since")
     collect_parser.add_argument("--evaluation-reference-model", default=scraper.EVALUATION_REFERENCE_MODEL)
@@ -646,7 +640,7 @@ def build_parser() -> argparse.ArgumentParser:
     query_parser = subparsers.add_parser("query", help="Query a completed frontier collection locally")
     query_parser.add_argument("slugs", nargs="*", help="Model slugs separated by spaces and/or commas")
     query_parser.add_argument("--list-models", action="store_true")
-    query_parser.add_argument("--eligibility", choices=("all", "active", "general", "coding", "full"), default="active")
+    query_parser.add_argument("--eligibility", choices=("all", "active", "general"), default="active")
     query_parser.add_argument("--include-deprecated", action="store_true")
     query_parser.add_argument("--since")
     query_parser.add_argument("--coding-agents", "--list-coding-agents", dest="coding_agents", action="store_true")
