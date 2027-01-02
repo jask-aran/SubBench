@@ -3,7 +3,7 @@ import { productColors } from "./data";
 import { apiColour, lookOf } from "./annotations";
 import type { PlanSeries } from "./modelchart";
 // @ts-ignore
-import { planPrice, planWeeklyValue, valueMultiple } from "../lib/plans.js";
+import { planPrice, planWeeklyValue, valueMultiple, activePromotion } from "../lib/plans.js";
 // @ts-ignore
 import { price, integer, score as fmtScore } from "../lib/format.js";
 // @ts-ignore
@@ -84,6 +84,6 @@ export function planSeries(plans: Plan[], points: any[], o: { basis: "week" | "d
     const keep = new Set(paretoN(out, [(q: any) => q.tasks, (q: any) => q.score], [!cost, true]).map((q: any) => q.key));
     for (const q of out) q.best = keep.has(q.key);
     // A dashed line is the API price, not a plan.
-    return { name: plan.name, colour: plan.colour, dash: api.includes(plan), points: out.filter((q: any) => q.tasks > 0) };
+    return { name: plan.name, colour: plan.colour, dash: api.includes(plan), promoted: api.includes(plan) ? undefined : activePromotion(plan.provider)?.factor, points: out.filter((q: any) => q.tasks > 0) };
   }).filter((s) => s.points.length);
 }

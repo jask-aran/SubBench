@@ -310,7 +310,7 @@ export function option3d(o: {
    a model's cost per task), y the model's score. Each plan's best trade-offs (more tasks and a higher score than any
    alternative on the same plan) are joined into that plan's curve, named above its first point, where no curve can pass; everything else is a faint dot.
    A plan only covers its provider's models, so each curve holds only those. */
-export type PlanSeries = { name: string; colour: string; dash: boolean; points: Array<{ key: string; label: string; short: string; group: string; family: string; shape: string; tasks: number; score: number; hover: string; best: boolean }> };
+export type PlanSeries = { name: string; colour: string; dash: boolean; /** How many times its usual limit the plan has now, in a promotion. It is drawn as a dotted line beside the usual one. */ promoted?: number; points: Array<{ key: string; label: string; short: string; group: string; family: string; shape: string; tasks: number; score: number; hover: string; best: boolean }> };
 
 export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boolean; size: Size; basis?: "week" | "dollar" | "cost"; labelPlan?: string | null; view?: View }) {
   const p = palette();
@@ -322,10 +322,11 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
     if (Math.abs(v) >= 10) return String(Math.round(v));
     return String(+v.toFixed(1));
   };
-  const allPoints = o.plans.flatMap((plan) => plan.points);
-  const plotWidth = o.size.width - GRID.left - GRID.right;
   const cost = o.basis === "cost";
-  const xAxis = fittedAxis({ side: "x", name: cost ? "Cost per task" : o.basis === "dollar" ? "Tasks per dollar" : "Tasks per week", values: allPoints.map((q) => Number(q.tasks)),
+  const allPoints = o.plans.flatMap((plan) => plan.points);
+  const promoted = (plan: PlanSeries, tasks: number) => cost ? tasks / plan.promoted! : tasks * plan.promoted!;
+  const plotWidth = o.size.width - GRID.left - GRID.right;
+  const xAxis = fittedAxis({ side: "x", name: cost ? "Cost per task" : o.basis === "dollar" ? "Tasks per dollar" : "Tasks per week", values: [...allPoints.map((q) => Number(q.tasks)), ...o.plans.flatMap((plan) => plan.promoted ? plan.points.filter((q) => q.best).map((q) => promoted(plan, q.tasks)) : [])],
       log: true, length: plotWidth, higherBetter: !cost, format: cost ? fmtFor({ title: "", log: true, unit: "currency", higherBetter: false }) : taskTicks, view: o.view?.x });
   const yAxis = fittedAxis({ side: "y", name: o.score.title, values: allPoints.map((q) => q.score), log: false,
       length: o.size.height - GRID.top - GRID.bottom, higherBetter: o.score.higherBetter, format: fmtFor(o.score), view: o.view?.y });
@@ -393,6 +394,10 @@ export function optionPlans(o: { plans: PlanSeries[]; score: Axis; labels: boole
       labelLayout: { hideOverlap: true },
       emphasis: { focus: "series", lineStyle: { width: 4 } },
       blur: { lineStyle: { opacity: 0.25 }, itemStyle: { opacity: 0.3 }, label: { opacity: 0.35 } },
+    });
+    if (plan.promoted) series.push({
+      type: "line", name: plan.name, z: 1, silent: true, symbol: "none", data: best.map((q) => [promoted(plan, q.tasks), q.score]),
+      lineStyle: { color: colour, width: 2, type: [2, 5], cap: "round", opacity: 0.6 }, blur: { lineStyle: { opacity: 0.15 } },
     });
     // The curve falls to the right of its first point, so the space above that point is free for the plan's name.
     // A narrow chart has no room for it: the legend below names the plans there.

@@ -144,6 +144,8 @@ svg.lucide { stroke-width: 2; stroke-linecap: square; stroke-linejoin: miter; }
 .sb-legend i:is([data-dot], [data-best], [data-ring]) { width: var(--icon-dot); height: var(--icon-dot); border-radius: var(--radius-round); }
 .sb-legend i[data-line] { background: var(--foreground); }
 .sb-legend i[data-best] { background: var(--foreground); }
+.sb-legend i[data-dash] { height: 0; border: 0 dashed; border-top-width: 2px; border-radius: 0; }
+.sb-legend i[data-dash="dot"] { border-top-style: dotted; }
 .sb-legend i[data-ring] { box-shadow: 0 0 0 var(--stroke) var(--foreground); }
 
 /* ---------------------------------------------------------------- controls */
