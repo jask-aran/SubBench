@@ -149,7 +149,7 @@ test("rank correlation reads order, not size, and shares a rank between equal va
   assert.equal(rankCorrelation([[1, 5], [2, 5], [3, 5]]), 0);
 });
 
-import { activePromotion, promotionOf, usualFiveHour, planPrice, valueMultiple, tasksPerDollar, recentCompletedWeekly, typicalWeeklyValue, planWeeklyValue } from "../web/src/lib/plans.js";
+import { activePromotion, ordinaryValue, promotionOf, usualFiveHour, planPrice, valueMultiple, tasksPerDollar, recentCompletedWeekly, typicalWeeklyValue, planWeeklyValue } from "../web/src/lib/plans.js";
 
 test("plans have a monthly list price and a weekly share of it", () => {
   assert.equal(planPrice("Claude Max 5X").monthly, 100);
@@ -165,6 +165,16 @@ test("value per dollar compares plans of different sizes on one scale", () => {
   assert.ok(Math.abs(tasksPerDollar("Claude Pro", 200, 2) - 100 / (20 * 12 / 52)) < 1e-9);
 });
 
+
+test("a value without its promotion is divided by the factor, or unknown when only a part of the window had it", () => {
+  const week = (reset_key, provider = "claude") => ordinaryValue({ provider, window: "weekly", reset_key, estimate_usd: 600 });
+  assert.equal(week("2026-12-14T19:00:00+00:00"), 600);
+  assert.equal(week("2026-12-28T19:00:00+00:00"), 300);
+  assert.equal(week("2026-12-26T05:42:00+00:00"), null);
+  assert.equal(week("2026-12-28T19:00:00+00:00", "codex"), 600);
+  const day = (completed_at) => ordinaryValue({ provider: "claude", window: "five_hour", completed_at, estimate_usd: 80 });
+  assert.deepEqual([day("2026-12-20"), day("2026-12-21"), day("2026-12-24"), day("2027-01-04")], [80, null, 40, 80]);
+});
 
 test("cross-plan comparisons use a typical recent completed week, not a live partial week or a promotion outlier", () => {
   const now = Date.parse("2026-12-24T12:00:00Z");

@@ -59,6 +59,15 @@ export function promotionOf(row) {
   return null;
 }
 
+// The same for a row of the history, where a day of 5-hour limits has a date and no reset time.
+export const promotionIn = (row) => promotionOf(row.reset_key ? row : { ...row, reset_key: `${String(row.completed_at).slice(0, 10)}T23:59:59Z` });
+
+// A measured value without its promotion. Null when only a part of the window was in one: no factor gives that back.
+export function ordinaryValue(row) {
+  const hit = promotionIn(row);
+  return !hit ? Number(row.estimate_usd) : hit.whole ? Number(row.estimate_usd) / hit.promotion.factor : null;
+}
+
 // Typical recent weekly value for cross-plan comparisons. A single latest window can be a
 // promotion, a holiday or an unusual workload; the median of completed direct weekly
 // windows from the last 35 days (up to five weeks) describes the plan more robustly. Live

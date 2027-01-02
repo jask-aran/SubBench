@@ -20,7 +20,7 @@ import { money, range, plural, shortDate, dayMonth, integer, escapeHTML } from "
 // @ts-ignore
 import { summaryCards, visibleEstimates, valueLines, mixByWindow } from "../lib/value.js";
 // @ts-ignore
-import { activePromotion, monthValue, promotionOf, usualFiveHour, valueMultiple } from "../lib/plans.js";
+import { activePromotion, monthValue, ordinaryValue, promotionIn, usualFiveHour, valueMultiple } from "../lib/plans.js";
 // @ts-ignore
 import { points as metricPoints, matchModel, sourceOf, sourceDate } from "../lib/frontier.js";
 
@@ -157,16 +157,18 @@ function Subscriptions() {
   });
   const valueOption = (size: Size, view?: ChartView) => optionValue({ ...trend(), size, view: view?.x, format: plotted() === "multiple" ? factor : (v) => `$${integer(v)}` });
 
-  // Each plan's history in figures: its newest confirmed value, the change into it, and its extremes.
+  // Each plan's history in figures. It leads with the same usual value as Latest. Then its newest confirmed value, as
+  // measured, and its extremes. The change is between the two newest ones that a promotion does not distort.
   const histories = createMemo(() => {
     const lines = valueLines(history(), limit()).lines as any[];
-    return planSummaries().flatMap(({ plan }) => {
+    return planSummaries().flatMap(({ plan, usualFiveHour, fiveHour }) => {
       const points = (lines.find((line) => line.name === plan.name)?.points ?? []).filter((q: any) => !q.open);
       if (!points.length) return [];
-      const at = (q: any) => ({ value: q.row.estimate_usd as number, date: q.row.completed_at as string, promotion: promotionOf(q.row) });
+      const at = (q: any) => ({ value: q.row.estimate_usd as number, date: q.row.completed_at as string, promotion: promotionIn(q.row) });
       const byValue = [...points].sort((a: any, b: any) => a.row.estimate_usd - b.row.estimate_usd);
-      const last = at(points.at(-1)), before = points.length > 1 ? at(points.at(-2)) : null;
-      return [{ plan, count: points.length, last, change: before ? last.value / before.value - 1 : null, before, low: at(byValue[0]), high: at(byValue.at(-1)) }];
+      const last = at(points.at(-1)), [before, newest] = points.filter((q: any) => ordinaryValue(q.row) !== null).slice(-2);
+      const usual = limit() === "weekly" ? plan.value : usualFiveHour ?? (fiveHour?.state === "settled" ? fiveHour.row.estimate_usd as number : last.value);
+      return [{ plan, count: points.length, usual, last, change: newest ? ordinaryValue(newest.row)! / ordinaryValue(before.row)! - 1 : null, before: before && at(before), newest: newest && at(newest), low: at(byValue[0]), high: at(byValue.at(-1)) }];
     });
   });
 
@@ -252,8 +254,8 @@ function Subscriptions() {
               <header><h2><Swatch colour={item.plan.colour} />{item.plan.name}</h2><span>{plural(item.count, limit() === "weekly" ? "limit" : "day")} measured</span></header>
               <div class="sb-plan-body">
                 <div class="sb-plan-lead">
-                  <p class="sb-plan-value"><span>{money(item.last.value)}<small>{limit() === "weekly" ? "/week" : "/5 hours"}</small></span><Show when={item.change !== null}><span class="sb-badge" title={`From ${money(item.before!.value)}`}>{signed(item.change!)} since {dayMonth(item.before!.date)}</span></Show></p>
-                  <p>{shortDate(item.last.date)}<Show when={item.last.promotion}>{(hit) => <>, {hit().promotion.name.toLowerCase()}</>}</Show></p>
+                  <p class="sb-plan-value"><span>{money(item.usual)}<small>{limit() === "weekly" ? "/week" : "/5 hours"}</small></span><Show when={item.change !== null}><span class="sb-badge" title={`${shortDate(item.newest!.date)} against ${shortDate(item.before!.date)}, without the promotion`}>{signed(item.change!)} since {dayMonth(item.before!.date)}</span></Show></p>
+                  <p>Measured {dayMonth(item.last.date)}<Show when={item.last.promotion}>{(hit) => <>, {hit().whole ? "" : "partly "}holiday {hit().promotion.factor}×</>}</Show> <b>{money(item.last.value)}</b></p>
                 </div>
                 <dl>
                   <div data-at="now"><dt>Lowest, {dayMonth(item.low.date)}</dt><dd>{money(item.low.value)}</dd></div>
@@ -318,7 +320,7 @@ function Subscriptions() {
               <tbody><For each={estimates().slice(0, shown())}>{(row: any) =>
                 <tr>
                   <td>{shortDate(row.completed_at)}</td>
-                  <td><span class="sb-keyed"><Swatch colour={colours().get(row.product)} />{row.product}<Show when={promotionOf(row)}>{(hit) => <span class="muted">{hit().promotion.name.toLowerCase()}, {hit().promotion.factor}×</span>}</Show></span></td>
+                  <td><span class="sb-keyed"><Swatch colour={colours().get(row.product)} />{row.product}<Show when={promotionIn(row)}>{(hit) => <span class="muted">{hit().whole ? "" : "partly "}{hit().promotion.name.toLowerCase()}, {hit().promotion.factor}×</span>}</Show></span></td>
                   <td class="num">{money(row.estimate_usd)}</td>
                   <Show when={limit() === "weekly"}><td class="num">{valueMultiple(row.product, 1) ? factor(valueMultiple(row.product, row.estimate_usd)) : "—"}</td></Show>
                   <td>{topModel(row) ?? "—"}</td>
